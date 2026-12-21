@@ -1,0 +1,24 @@
+{
+  "id": "smart-pdu",
+  "name": "SmartPDU",
+  "version": "1.0.0",
+  "requires": {"core": "1.2.0"},
+  "dependencies": ["database-core"],
+  "backend": "main.py",
+  "components": [
+    {
+      "id": "pdu_live", "name": "Rack Power", "icon": "electric_bolt",
+      "type": "widget", "entry": "src/live.html",
+      "size": {"w": 4, "h": 2}, "min_size": {"w": 3, "h": 2}
+    },
+    {
+      "id": "pdu_history", "name": "Power History", "icon": "show_chart",
+      "type": "widget", "entry": "src/history.html",
+      "size": {"w": 5, "h": 2}, "min_size": {"w": 4, "h": 2}
+    },
+    {
+      "id": "pdu_cycle", "name": "Cycle rack", "icon": "restart_alt",
+      "type": "action", "entry": "src/cycle.html", "action_mode": "confirm"
+    }
+  ]
+}

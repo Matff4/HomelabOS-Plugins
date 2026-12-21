@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Power History</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  body {gap:5px}
+  button {background:none; border:none; color:var(--dim); border-radius:5px;
+    font:600 12px system-ui; padding:6px 9px; min-width:38px; }
+  button[aria-pressed=true] {background:var(--accent); color:#191925}
+  #chart {position:relative; flex:1; min-height:40px;}
+  canvas {width:100%;height:100%;position:absolute;inset:0;}
+  #message {position:absolute; inset:0; align-content:center; text-align:center; color:var(--dim)}
+  #summary {font-size:13px;}
+</style>
+<body>
+<div class="row">
+  <div role="group" aria-label="Time range">
+    <button>15m</button><button>1h</button><button>24h</button><button>7d</button><button>30d</button>
+  </div>
+  <small>Watts</small>
+</div>
+<div id="chart"><canvas aria-label="Average power in watts"></canvas><div id="message"></div></div>
+<div class="row" id="summary"><small id="from"></small><b id="stats"></b><small>Now</small></div>
+<script src="base.js"></script>
+<script>
+  let range = '15m', data;
+  function draw() {
+    const canvas = document.querySelector('canvas'), w = canvas.clientWidth, h = canvas.clientHeight;
+    const scale = devicePixelRatio;
+    canvas.width = w*scale; canvas.height = h*scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale,scale);
+    if (!data?.points.length) return;
+    const {points, start, end, bucket} = data;
+    const low = Math.min(...points.map(p=>p.low)), high = Math.max(...points.map(p=>p.high));
+    const avg = points.reduce((s,p)=>s+p.watts*p.samples,0)/points.reduce((s,p)=>s+p.samples,0);
+    el('stats').textContent = 'Avg ' + avg.toFixed(1) + ' W   ·   Peak ' + high.toFixed(1) + ' W';
+    const min = Math.max(0, Math.floor(low-1)), max = Math.ceil(high+1);
+    const color = key => getComputedStyle(document.documentElement).getPropertyValue('--'+key);
+    const x = t => 42 + (w-46)*(t-start)/(end-start);
+    const y = v => 8+(h-16)*(max-v)/(max-min);
+    ctx.font = '11px system-ui'; ctx.textBaseline = 'middle';
+    for (const v of [min,(min+max)/2,max]) {
+      ctx.fillStyle = color('dim'); ctx.fillText(String(v),0,y(v));
+      ctx.fillStyle = color('line'); ctx.fillRect(42,y(v),w-42,1);
+    }
+    ctx.lineWidth=2; ctx.strokeStyle=ctx.fillStyle=color('accent');
+    ctx.beginPath();
+    points.forEach((p,i)=>{
+      const px=x(p.ts), py=y(p.watts);
+      if (!i || p.ts-points[i-1].ts>bucket*2) ctx.moveTo(px,py);
+      else ctx.lineTo(px,py);
+      ctx.fillRect(px-1.5,py-1.5,3,3);
+    });
+    ctx.stroke();
+  }
+  async function refresh() {
+    const selected = range;
+    document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===range)));
+    const result = await api('history?range='+range).catch(()=>null);
+    if (selected !== range) return;
+    data = result;
+    el('from').textContent = range+' ago';
+    el('stats').textContent = '';
+    el('message').textContent = !data ? 'History unavailable' : !data.points.length ? 'Waiting for first sample' : '';
+    draw();
+  }
+  document.querySelectorAll('button').forEach(b=>b.onclick=()=>{range=b.textContent; refresh()});
+  new ResizeObserver(draw).observe(el('chart'));
+  window.addEventListener('message',draw);
+  refresh();
+  setInterval(refresh,15000);
+</script>
+</body></html>

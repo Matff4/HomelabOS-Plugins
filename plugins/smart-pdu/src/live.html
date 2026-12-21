@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Rack Power</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  #watts { font-size:clamp(28px,24vh,56px); font-weight:650; letter-spacing:-.04em; }
+  .unit { font-size:20px; color:var(--accent); }
+  #state { color:var(--good); font-weight:600; }
+  #state.off {color:var(--bad)}
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px;
+    padding-top:8px; border-top:1px solid var(--line); }
+  .stats > span { display:grid; gap:2px; }
+  .stats b {font-weight:550; white-space:nowrap;}
+  @media(max-height:145px){ .stats { gap:3px; padding-top:4px; } }
+</style>
+<body>
+<div class="row">
+  <div><span id="watts">—</span> <b class="unit">W</b></div>
+  <div style="text-align:right"><div id="state">Connecting</div><small id="stamp"></small></div>
+</div>
+<small id="message" role="status"></small>
+<div class="stats">
+  <span><small>Voltage</small><b id="volts">—</b></span>
+  <span><small>Current</small><b id="amps">—</b></span>
+  <span><small>Energy</small><b id="kwh">—</b></span>
+  <span><small>Frequency</small><b id="hz">—</b></span>
+  <span><small>Power factor</small><b id="pf">—</b></span>
+  <span><small>Battery</small><b id="battery_v">—</b></span>
+</div>
+<script src="base.js"></script>
+<script>
+  const fields = {watts:[1,''],volts:[1,' V'],amps:[3,' A'],kwh:[3,' kWh'],
+    hz:[1,' Hz'],pf:[2,''],battery_v:[2,' V']};
+  async function refresh() {
+    const {reading:r, online, message} = await api('status').catch(() => ({message:'API unavailable'}));
+    el('state').textContent = online ? (r.relay === 'OFF' ? 'Output off' : 'Live') : 'Offline';
+    el('state').classList.toggle('off', !online || r.relay === 'OFF');
+    el('message').textContent = message || '';
+    el('stamp').textContent = r ? new Date(r.ts*1000).toLocaleTimeString([], {hour12:false}) : '';
+    for (const [name,[precision,unit]] of Object.entries(fields))
+      el(name).textContent = online && r[name] != null ? r[name].toFixed(precision)+unit : '—';
+  }
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body></html>

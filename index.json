@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-21T22:00:42+00:00",
+  "updated_at": "2026-12-21T22:22:05+00:00",
   "plugins": [
     {
       "id": "uptime",
@@ -31,6 +31,26 @@
       "api_version": 1,
       "homelabos_min": "1.1.0",
       "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/cpu-fan-1.0.0.tar.gz"
+    },
+    {
+      "id": "database-core",
+      "name": "Database Core",
+      "version": "1.0.0",
+      "description": "Persistent SQLite storage for each plugin. Includes snapshots in dashboard backups.",
+      "icon": "database",
+      "api_version": 1,
+      "homelabos_min": "1.2.0",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/database-core-1.0.0.tar.gz"
+    },
+    {
+      "id": "smart-pdu",
+      "name": "SmartPDU",
+      "version": "1.0.0",
+      "description": "Live USB meter, 30 days of rack power history and a confirmed power cycle. Install Database Core first.",
+      "icon": "electric_bolt",
+      "api_version": 1,
+      "homelabos_min": "1.2.0",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/smart-pdu-1.0.0.tar.gz"
     }
   ]
 }

@@ -45,8 +45,13 @@ The store activates installed plugins immediately. To refresh the offline catalo
 
 ## Plugins
 
+[SmartPDU and database setup](https://github.com/Matff4/HomelabOS/blob/master/docs/SMART_PDU.md) covers the serial interface, storage and controller requirements. The optional cycle shortcut cuts power to the entire rack for 20 seconds.
+
+
 | Id | Name | Description |
 |----|------|-------------|
 | `uptime` | Uptime | Host uptime from live system stats |
 | `gpio-core` | GPIO Core | Shared pin ownership and scoped GPIO devices on HomelabOS 1.1+ |
 | `cpu-fan` | CPU Fan | Pi 4 PWM0 on BCM 18, tach on BCM 15, requires GPIO Core and board setup |
+| `database-core` | Database Core | Persistent SQLite transaction service per plugin on HomelabOS 1.2+ |
+| `smart-pdu` | SmartPDU | Live USB metering, history and confirmed controller-timed power cycle. Requires Database Core |
