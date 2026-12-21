@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CPU Fan</title>
+<style>
+  :root { color-scheme: dark; font: 14px system-ui; color: #cdd6f4; }
+  :root.light { color-scheme: light; color: #313244; }
+  body { margin: 0; height: 100vh; display: grid; align-content: center; gap: 5px; }
+  div { display: flex; justify-content: space-evenly; align-items: baseline; }
+  strong { font-size: clamp(16px, 7vw, 26px); font-variant-numeric: tabular-nums; }
+  button { color: inherit; background: #8882; border: 0; border-radius: 6px;
+           font: inherit; padding: 6px 3%; }
+  button[aria-pressed=true] { background: #89b4fa; color: #11111b; }
+  #fault { color: #ed827f; font-size: 12px; text-align: center; }
+  #fault:empty { display: none; }
+  @media (max-height: 85px) {
+    body { gap: 2px; font-size: 13px; }
+    strong { font-size: 16px; }
+    button { padding: 4px 3%; }
+    body:has(#fault:not(:empty)) #metrics { display: none; }
+  }
+  @media (max-height: 49px) {
+    body { gap: 0; font-size: 12px; }
+    strong { font-size: 14px; }
+    button { padding: 2px 3%; }
+  }
+</style>
+<body>
+<div id="metrics"><strong id="speed">— RPM</strong><span id="temp"></span><span id="power"></span></div>
+<span id="fault" role="status"></span>
+<div id="controls" aria-label="Fan duty">
+  <button>Auto</button><button>25%</button><button>50%</button><button>75%</button><button>100%</button>
+</div>
+<script>
+  const byId = id => document.getElementById(id);
+  const buttons = document.querySelectorAll('button');
+  const duty = button => parseInt(button.textContent, 10) || null;
+  const theme = value => document.documentElement.classList.toggle('light', value === 'light');
+  theme(new URLSearchParams(location.search).get('theme'));
+  window.addEventListener('message', e => {
+    if (e.source === parent && e.data?.type === 'OS_THEME_UPDATE') theme(e.data.theme);
+  });
+  async function refresh(button) {
+    try {
+      const result = await fetch('/api/plugins/cpu-fan/' + (button ? 'control' : 'status'),
+        button ? {method: 'POST', headers: {'Content-Type': 'application/json'},
+                  body: JSON.stringify({duty: duty(button)})} : {});
+      if (!result.ok) throw Error();
+      const state = await result.json();
+      byId('speed').textContent = (state.rpm ?? '—') + ' RPM';
+      byId('temp').textContent = (state.temp_c?.toFixed(1) ?? '—') + ' °C';
+      byId('power').textContent = (state.duty ?? '—') + '%';
+      byId('fault').textContent = state.fault || '';
+      if (state.mock) byId('speed').textContent = 'Simulated';
+      buttons.forEach(b => b.setAttribute('aria-pressed', String(duty(b) === state.manual)));
+    } catch {
+      byId('fault').textContent = 'Fan controller unavailable';
+    }
+  }
+  buttons.forEach(b => b.onclick = () => refresh(b));
+  refresh();
+  setInterval(refresh, 2000);
+</script>
+</body>
+</html>

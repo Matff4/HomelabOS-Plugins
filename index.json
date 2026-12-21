@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-06-30T19:00:00+00:00",
+  "updated_at": "2026-12-21T22:00:42+00:00",
   "plugins": [
     {
       "id": "uptime",
@@ -11,6 +11,26 @@
       "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/uptime-1.0.1.tar.gz",
       "api_version": 1,
       "homelabos_min": "1.0.0"
+    },
+    {
+      "id": "gpio-core",
+      "name": "GPIO Core",
+      "version": "1.0.0",
+      "description": "Shared GPIO for plugins. Provides exclusive pin access, digital outputs, tach input and hardware PWM.",
+      "icon": "memory",
+      "api_version": 1,
+      "homelabos_min": "1.1.0",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/gpio-core-1.0.0.tar.gz"
+    },
+    {
+      "id": "cpu-fan",
+      "name": "CPU Fan",
+      "version": "1.0.0",
+      "description": "Install GPIO Core first. Pi 4 fan control with PWM on BCM 18 and tach on BCM 15. Requires PWM0 setup.",
+      "icon": "mode_fan",
+      "api_version": 1,
+      "homelabos_min": "1.1.0",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/cpu-fan-1.0.0.tar.gz"
     }
   ]
 }

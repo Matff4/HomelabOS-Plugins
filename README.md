@@ -41,14 +41,12 @@ https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/index.json
 
 After pushing, verify on a Pi: **Plugin store** (taskbar) → Browse → Install.
 
-Restart after install:
-
-```bash
-sudo systemctl restart homelabos
-```
+The store activates installed plugins immediately. To refresh the offline catalog, run `python scripts/sync-marketplace.py` from the adjacent HomelabOS checkout.
 
 ## Plugins
 
 | Id | Name | Description |
 |----|------|-------------|
 | `uptime` | Uptime | Host uptime from live system stats |
+| `gpio-core` | GPIO Core | Shared pin ownership and scoped GPIO devices on HomelabOS 1.1+ |
+| `cpu-fan` | CPU Fan | Pi 4 PWM0 on BCM 18, tach on BCM 15, requires GPIO Core and board setup |

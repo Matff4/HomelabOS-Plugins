@@ -1,0 +1,19 @@
+{
+  "id": "cpu-fan",
+  "name": "CPU Fan",
+  "version": "1.0.0",
+  "requires": {"core": "1.1.0"},
+  "dependencies": ["gpio-core"],
+  "backend": "main.py",
+  "components": [
+    {
+      "id": "cpu_fan",
+      "type": "widget",
+      "name": "CPU Fan",
+      "icon": "mode_fan",
+      "entry": "src/widget.html",
+      "size": {"w": 3, "h": 1},
+      "min_size": {"w": 3, "h": 1}
+    }
+  ]
+}
