@@ -1,0 +1,10 @@
+{
+  "id": "vpro-kvm",
+  "name": "vPro-KVM",
+  "version": "0.1.0",
+  "requires": {
+    "core": "1.4.0"
+  },
+  "backend": "main.py",
+  "components": []
+}
