@@ -1,0 +1,93 @@
+{
+  "id": "pve",
+  "name": "Proxmox VE",
+  "version": "1.0.0",
+  "requires": {
+    "core": "1.4.0"
+  },
+  "backend": "main.py",
+  "components": [
+    {
+      "id": "pve_cluster",
+      "name": "PVE Cluster",
+      "type": "widget",
+      "icon": "hub",
+      "entry": "src/cluster.html",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "min_size": {
+        "w": 3,
+        "h": 2
+      },
+      "settings": [
+        {
+          "key": "agent",
+          "type": "text",
+          "label": "Agent ID prefix (optional)",
+          "default": ""
+        }
+      ]
+    },
+    {
+      "id": "pve_node",
+      "name": "PVE Node",
+      "type": "widget",
+      "icon": "dns",
+      "entry": "src/node.html",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "min_size": {
+        "w": 3,
+        "h": 2
+      },
+      "settings": [
+        {
+          "key": "agent",
+          "type": "text",
+          "label": "Agent ID prefix (optional)",
+          "default": ""
+        },
+        {
+          "key": "node",
+          "type": "text",
+          "label": "Node name (blank for selector)",
+          "default": ""
+        }
+      ]
+    },
+    {
+      "id": "pve_guests",
+      "name": "PVE Guests",
+      "type": "widget",
+      "icon": "computer",
+      "entry": "src/guests.html",
+      "size": {
+        "w": 4,
+        "h": 2
+      },
+      "min_size": {
+        "w": 3,
+        "h": 2
+      },
+      "settings": [
+        {
+          "key": "agent",
+          "type": "text",
+          "label": "Agent ID prefix (optional)",
+          "default": ""
+        }
+      ]
+    },
+    {
+      "id": "pve_inventory",
+      "name": "Proxmox VE",
+      "type": "app",
+      "icon": "dashboard",
+      "entry": "src/inventory.html"
+    }
+  ]
+}

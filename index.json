@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-21T22:22:05+00:00",
+  "updated_at": "2026-12-22T09:59:04+00:00",
   "plugins": [
     {
       "id": "uptime",
@@ -51,6 +51,16 @@
       "api_version": 1,
       "homelabos_min": "1.2.0",
       "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/smart-pdu-1.0.0.tar.gz"
+    },
+    {
+      "id": "pve",
+      "name": "Proxmox VE",
+      "version": "1.0.0",
+      "description": "Read-only cluster, node and guest widgets with fullscreen inventory and shared storage. Requires a paired PVE agent.",
+      "icon": "dns",
+      "api_version": 1,
+      "homelabos_min": "1.4.0",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/pve-1.0.0.tar.gz"
     }
   ]
 }

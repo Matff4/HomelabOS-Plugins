@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--text:#cdd6f4;--accent:#fab387;--muted:#a6adc8;--ok:#a6e3a1;--bad:#f38ba8;--panel:#313244;font:14px system-ui;color:var(--text);font-variant-numeric:tabular-nums}
+:root.light{color-scheme:light;--text:#303549;--panel:#dce0e8;--accent:#b44912;--ok:#246638;--bad:#b42442;--muted:#575c71}
+body{margin:0;overflow:hidden}
+main{height:100vh;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:8px 14px}
+header,.line,nav{display:flex;align-items:center;gap:10px}
+header,.line{justify-content:space-between}
+strong{font-size:clamp(16px,5vw,21px)}
+em,small{font-size:13px;font-style:normal;color:var(--muted)}
+.good{color:var(--ok)}
+.warn{color:var(--bad)}
+span,strong,small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line>span:first-child{width:44px}
+.line>b{min-width:45px;text-align:right}
+.track{height:7px;border-radius:4px;flex:1;background:#8883;overflow:hidden}
+.track i{display:block;height:100%;border-radius:4px;background:var(--accent)}
+button,select{border:none;background:var(--panel);color:inherit;border-radius:7px;font:inherit;padding:6px 10px;max-width:60%}
+button[aria-pressed=true]{background:var(--accent);color:#171727}
+.light button[aria-pressed=true]{color:white}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tiles div{background:#8881;border-radius:7px;padding:8px;display:grid;gap:2px}
+.tiles b{font-size:21px}
+[data-view=inventory] main{padding:14px 22px;gap:12px;justify-content:flex-start;background:#1e1e2e}
+.light [data-view=inventory] main{background:#eff1f5}
+nav button,nav select{padding:10px 16px}
+nav select{max-width:24%}
+nav small{margin-left:auto}
+section{overflow:auto;flex:1;min-height:0}
+table{width:100%;border-spacing:0;text-align:left;font-size:15px}
+th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-size:13px}
+td,th{padding:10px 12px;white-space:nowrap;max-width:265px;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #8882}
+td:first-child{font-weight:600}
+@media(max-height:145px){main{gap:4px;padding:5px 10px}strong{font-size:16px}.tiles div{padding:3px}}
