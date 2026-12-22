@@ -4,41 +4,67 @@ const main = document.querySelector('main');
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 root.classList.toggle('light', query.get('theme') === 'light');
-let config = {}, sources = [], source = '', node = '', tab = 'Nodes', filter = '', last = '';
+let config = {}, sources = [], source = '', tab = 'Nodes', filter = '', last = '';
 const text = s => String(s ?? '—').replace(/[<>&"']/g, c =>
   ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const pct = value => value == null ? '—' : Math.round(value * 100) + '%';
 const ratio = (used,total) => used != null && total ? used / total : null;
 const size = value => value == null ? '—' : value >= 2**40
   ? (value/2**40).toFixed(2)+' TiB' : (value/2**30).toFixed(1)+' GiB';
+const capacity = (used,total) => used == null || !total ? '—' :
+  (used / 2**30).toFixed(1)+' / '+(total / 2**30).toFixed(1)+' GiB';
 const age = sec => sec == null ? '—' : sec >= 86400
   ? Math.floor(sec/86400)+'d '+Math.floor(sec%86400/3600)+'h' : Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m';
 const count = (rows, status) => rows.filter(row => row.status === status).length;
 const options = (pairs, selected) => pairs.map(([key,label]) =>
   `<option value="${text(key)}" ${selected===key?'selected':''}>${text(label)}</option>`).join('');
-const bar = (label,value) => `<div class="line"><span>${label}</span>
-  <div class="track"><i style="width:${Math.min(100,Math.max(0,value*100))}%"></i></div><b>${pct(value)}</b></div>`;
+// A 260° sweep leaves a gap beneath the value for the metric label.
+function dial(label, value, display = pct(value)) {
+  const arc = 'M 17.83 75 A 42 42 0 1 1 82.17 75';
+  const fill = Math.min(1, Math.max(0, value)) * 100;
+  const ticks = Array.from({length: 11}, (_,i) =>
+    `<path d="M50 12v4" transform="rotate(${i*26-130} 50 48)"/>`).join('');
+  return `<svg viewBox="0 0 100 94" role="img" aria-label="${label} ${display}">
+    <path d="${arc}" class="ring"/>
+    ${fill > 0 ? `<path d="${arc}" pathLength="100" stroke-dasharray="${fill} 100" class="ring fill"/>` : ''}
+    <g class="ticks">${ticks}</g>
+    <text x="50" y="55" font-size="${Math.min(23,90/display.length)}">${display}</text>
+    <text x="50" y="85" class="caption">${label}</text>
+  </svg>`;
+}
 const status = s => `<span class="${['available','running','online'].includes(s)?'good':'warn'}">${text(s)}</span>`;
+const gauges = (...dials) => `<div class="gauges">${dials.join('')}</div>`;
+const fraction = (label,up,total) => dial(label,ratio(up,total),up+'/'+total);
+const footer = (left,right) => `<footer><small>${left}</small><small>${right}</small></footer>`;
 
 function widget(c) {
   const online = count(c.nodes,'online'), running = count(c.guests,'running');
-  const label = `<header><strong>${text(c.name)}</strong><small>${online}/${c.nodes.length} online</small></header>`;
-  if (view === 'cluster') return label + bar('CPU',c.cpu) + bar('RAM',c.memory) +
-    `<header><small>${running}/${c.guests.length} guests running</small><small>${count(c.storage,'available')}/${c.storage.length} stores</small></header>`;
-  if (view === 'guests') {
-    const groups = [['VMs','qemu'],['LXCs','lxc']].map(([label,kind]) => {
-      const rows = c.guests.filter(g => g.type === kind);
-      return `<div><small>${label} up</small><b>${count(rows,'running')}/${rows.length}</b></div>`;
-    });
-    return label + `<div class="tiles">${groups.join('')}<div><small>Stopped</small><b>${count(c.guests,'stopped')}</b></div></div>
-      <small>${c.guests.length - running - count(c.guests,'stopped')} other states · Templates excluded</small>`;
+  const label = `<header><strong>${text(c.name)}</strong>
+    <small class="${online===c.nodes.length?'good':'partial'}">${online}/${c.nodes.length} online</small></header>`;
+  if (view === 'cluster') {
+    return label + gauges(dial('CPU',c.cpu),dial('RAM',c.memory),fraction('Guests',running,c.guests.length)) +
+      footer(running+' guests running',count(c.storage,'available')+'/'+c.storage.length+' stores available');
   }
-  const n = c.nodes.find(n=>n.node===(config.node || node)) || (!config.node && c.nodes[0]);
-  if (!n) return 'Node unavailable. Check widget settings.';
-  const title = config.node || c.nodes.length === 1 ? `<strong>${text(n.node)}</strong>` :
-    `<select aria-label="Node" id="node">${options(c.nodes.map(x=>[x.node,x.node]),n.node)}</select>`;
+  if (view === 'guests') {
+    const groups = [['VMs up','qemu'],['LXCs up','lxc']].map(([label,kind]) => {
+      const rows = c.guests.filter(g => g.type === kind);
+      return fraction(label,count(rows,'running'),rows.length);
+    });
+    const stopped = count(c.guests,'stopped');
+    return label + gauges(...groups,fraction('All up',running,c.guests.length)) +
+      footer(stopped+' stopped', (c.guests.length-running-stopped)+' other states');
+  }
+  const pinned = String(config.node || '').trim();
+  const target = pinned || config.selectedNode;
+  const n = target ? c.nodes.find(n=>n.node===target) : c.nodes[0];
+  const title = pinned ? `<strong>${text(pinned)}</strong>` :
+    `<select aria-label="Node" id="node">${!n?'<option value="">Select node</option>':''}${options(c.nodes.map(x=>[x.node,x.node]),n?.node)}</select>`;
+  if (!n) return `<header>${title}</header><small>Node unavailable. Check widget settings.</small>`;
+  const up = n.status==='online';
   return `<header>${title}${status(n.status)}<small>${age(n.uptime)}</small></header>` +
-    bar('CPU', n.cpu) + bar('RAM', ratio(n.mem,n.maxmem)) + bar('Root',ratio(n.disk,n.maxdisk));
+    gauges(dial('CPU',up?n.cpu:null),dial('RAM',up?ratio(n.mem,n.maxmem):null),
+           dial('Root',up?ratio(n.disk,n.maxdisk):null)) +
+    (up ? footer('RAM '+capacity(n.mem,n.maxmem),'Root '+capacity(n.disk,n.maxdisk)) : footer('No live readings',''));
 }
 
 function inventory(c) {
@@ -72,7 +98,7 @@ function inventory(c) {
 }
 
 function render() {
-  const matches = sources.filter(c => !config.agent || c.id.startsWith(config.agent));
+  const matches = sources.filter(c => !config.agent || c.id.startsWith(String(config.agent).trim()));
   const c = matches.find(c=>c.id===source) || matches[0];
   const scroll = main.querySelector('section')?.scrollTop || 0;
   if (!sources.length) main.textContent = 'Pair an agent with PVE enabled in Dashboard Settings → Agents.';
@@ -86,7 +112,10 @@ function render() {
 main.onclick = e => { if(e.target.dataset.tab){tab=e.target.dataset.tab; render();} };
 main.onchange = e => {
   if(e.target.id==='source'){source=e.target.value;filter='';}
-  if(e.target.id==='node') node=e.target.value;
+  if(e.target.id==='node') {
+    config = {...config,selectedNode:e.target.value};
+    parent.postMessage({type:'SAVE_WIDGET_CONFIG',instanceId:query.get('instance'),config},location.origin);
+  }
   if(e.target.id==='filter') filter=e.target.value;
   render();
 };
