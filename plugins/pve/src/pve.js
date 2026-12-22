@@ -126,15 +126,39 @@ window.addEventListener('message', e => {
     config=e.data.config || {}; render();
   }
 });
+const notice = document.createElement('small');
+notice.setAttribute('role','status');
+notice.className='connection-notice';
+notice.hidden=true;
+document.body.appendChild(notice);
+let failures=0;
 async function refresh(){
+  let data;
   try {
     const res=await fetch('/api/plugins/pve/status',{headers:{'X-HomelabOS':'console'},signal:AbortSignal.timeout(4500)});
+    if (res.status===403 || res.status===401) {
+      sources=[]; last=''; failures=0; notice.hidden=true;
+      main.textContent='View on kiosk or via local SSH tunnel.';
+      return;
+    }
     if (!res.ok) throw new Error(String(res.status));
-    const data=await res.text();
-    if (data!==last) { sources=JSON.parse(data); last=data; render(); }
-  } catch(e) {
-    sources=[];last='';
-    main.textContent=e.message==='403'?'View on kiosk or via local SSH tunnel.':'Unable to reach core';
-  } finally {setTimeout(refresh,5000);}
+    data=await res.text();
+    const next=JSON.parse(data);
+    if (!Array.isArray(next)) throw new Error('Invalid snapshot');
+    sources=next;
+  } catch {
+    failures++;
+    if (failures>=2) {
+      if (!last) main.textContent='Unable to reach core';
+      else {
+        notice.textContent='Stale data · reconnecting…';
+        notice.hidden=false;
+      }
+    }
+    return;
+  } finally {setTimeout(refresh,failures===1 ? 1000 : 5000);}
+  failures=0;
+  notice.hidden=true;
+  if (data!==last) { last=data; render(); }
 }
 refresh();

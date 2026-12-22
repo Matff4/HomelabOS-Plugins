@@ -4,13 +4,20 @@ Official plugin catalog and packages for [HomelabOS](https://github.com/Matff4/H
 
 HomelabOS kiosks fetch [`index.json`](index.json) from this repository and install plugins from the tarball URLs listed there.
 
+See the [operator guide for all six plugins](https://github.com/Matff4/HomelabOS/blob/master/docs/OPERATIONS.md#plugin-directory) and the [agent and PVE setup guide](https://github.com/Matff4/HomelabOS/blob/master/docs/PVE.md).
+
 ## Layout
 
 ```
 HomelabOS-Plugins/
 ├── index.json              # Store catalog (committed to git)
 ├── plugins/                # Plugin source trees
-│   └── uptime/
+│   ├── uptime/
+│   ├── gpio-core/
+│   ├── cpu-fan/
+│   ├── database-core/
+│   ├── smart-pdu/
+│   └── pve/
 ├── releases/               # Versioned .tar.gz packages (committed for v0.1)
 └── scripts/
     └── build-release.py    # Pack plugins → releases/

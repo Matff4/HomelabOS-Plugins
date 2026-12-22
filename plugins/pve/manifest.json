@@ -1,7 +1,7 @@
 {
   "id": "pve",
   "name": "Proxmox VE",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "requires": {
     "core": "1.4.0"
   },

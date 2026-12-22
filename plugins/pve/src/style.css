@@ -48,3 +48,4 @@ header select{font-weight:600;max-width:48%;font-size:clamp(14px,4vw,20px);paddi
 @media(max-width:350px){[data-view=node] footer{display:none}}
 @media(max-height:180px){[data-view=node] footer{display:none}}
 @media(max-height:135px){header select{padding-block:1px}footer{display:none}}
+.connection-notice{position:fixed;right:6px;bottom:4px;padding:4px 8px;border-radius:6px;background:var(--panel);color:var(--bad);pointer-events:none}
