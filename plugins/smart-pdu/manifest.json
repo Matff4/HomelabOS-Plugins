@@ -1,7 +1,7 @@
 {
   "id": "smart-pdu",
   "name": "SmartPDU",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "requires": {"core": "1.2.0"},
   "dependencies": ["database-core"],
   "backend": "main.py",

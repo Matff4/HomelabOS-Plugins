@@ -4,20 +4,36 @@
 <title>Rack Power</title>
 <link rel="stylesheet" href="base.css">
 <style>
-  #watts { font-size:clamp(28px,24vh,56px); font-weight:650; letter-spacing:-.04em; }
-  .unit { font-size:20px; color:var(--accent); }
-  #state { color:var(--good); font-weight:600; }
+  body {padding:clamp(5px,4vh,18px) clamp(9px,3vw,24px);gap:clamp(4px,3vh,14px)}
+  .head {display:grid;grid-template-columns:45% 1fr;gap:4%;flex:1;min-height:0}
+  .power {display:flex;align-items:baseline;align-self:center;gap:5px}
+  #watts {font-size:clamp(20px,min(13vw,30vh),104px);font-weight:680;line-height:1;letter-spacing:-.05em}
+  #watts.long {font-size:min(10vw,26vh)}
+  .stats b.long {font-size:min(3.35vw,10vh)}
+  .unit {font-size:clamp(15px,min(5vw,13vh),36px);color:var(--accent)}
+  .trend {display:flex;flex-direction:column;min-width:0;gap:2px}
+  .trend div:last-child {position:relative;flex:1}
+  canvas {position:absolute;inset:0;width:100%;height:100%}
+  #state {color:var(--good);font-weight:600}
+  #state::before {content:'●';font-size:.72em;vertical-align:.12em;margin-right:4px}
   #state.off {color:var(--bad)}
-  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px;
-    padding-top:8px; border-top:1px solid var(--line); }
-  .stats > span { display:grid; gap:2px; }
-  .stats b {font-weight:550; white-space:nowrap;}
-  @media(max-height:145px){ .stats { gap:3px; padding-top:4px; } }
+  small,#state {font-size:clamp(11px,min(3.3vw,8.5vh),22px)}
+  #message {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));row-gap:clamp(4px,5vh,20px);
+    padding-block:clamp(4px,5vh,20px) 1vh;border-top:1px solid var(--line)}
+  .stats > span {display:grid;gap:1vh}
+  .stats > span:not(:nth-child(3n+1)) {padding-left:3vw;border-left:1px solid var(--line)}
+  .stats b {font-size:clamp(13px,min(4.2vw,11vh),32px);font-weight:600;white-space:nowrap}
+  @media(max-width:350px){#stamp{display:none}}
+  @media(max-height:145px){.stats{row-gap:3vh;padding-block:3vh 0}}
 </style>
 <body>
-<div class="row">
-  <div><span id="watts">—</span> <b class="unit">W</b></div>
-  <div style="text-align:right"><div id="state">Connecting</div><small id="stamp"></small></div>
+<div class="head">
+  <div class="power"><span id="watts">—</span><b class="unit">W</b></div>
+  <div class="trend">
+    <div class="row"><small>15 min</small><span id="state">Connecting</span><small id="stamp"></small></div>
+    <div><canvas aria-label="Power over the last 15 minutes"></canvas></div>
+  </div>
 </div>
 <small id="message" role="status"></small>
 <div class="stats">
@@ -29,7 +45,12 @@
   <span><small>Battery</small><b id="battery_v">—</b></span>
 </div>
 <script src="base.js"></script>
+<script src="plot.js"></script>
 <script>
+  const plot = powerPlot(document.querySelector('canvas'),true);
+  async function trend(){plot(await api('history?range=15m').catch(()=>null));}
+  trend();
+  setInterval(trend,15000);
   const fields = {watts:[1,''],volts:[1,' V'],amps:[3,' A'],kwh:[3,' kWh'],
     hz:[1,' Hz'],pf:[2,''],battery_v:[2,' V']};
   async function refresh() {
@@ -38,8 +59,11 @@
     el('state').classList.toggle('off', !online || r.relay === 'OFF');
     el('message').textContent = message || '';
     el('stamp').textContent = r ? new Date(r.ts*1000).toLocaleTimeString([], {hour12:false}) : '';
-    for (const [name,[precision,unit]] of Object.entries(fields))
-      el(name).textContent = online && r[name] != null ? r[name].toFixed(precision)+unit : '—';
+    for (const [name,[precision,unit]] of Object.entries(fields)) {
+      const value = online && r?.[name] != null ? r[name].toFixed(precision) : '—';
+      el(name).textContent = value === '—' ? value : value + unit;
+      el(name).classList.toggle('long', value.length > (name==='watts' ? 5 : 6));
+    }
   }
   refresh();
   setInterval(refresh, 5000);
