@@ -31,14 +31,13 @@ header,footer{display:flex;align-items:center;justify-content:space-between;gap:
 header strong{font-size:clamp(15px, min(5vw,12vh),28px)}
 header small,header span,footer small{font-size:clamp(12px,min(3.55vw,8vh),18px)}
 header .good::before,header .warn::before,header .partial::before{content:'●';font-size:.72em;vertical-align:.12em;margin-right:5px}
-.partial{color:var(--accent)}
+.partial{color:var(--accent-ink,var(--accent))}
 header select{font-weight:600;max-width:48%;font-size:clamp(14px,4vw,20px);padding:3px 8px}
 .gauges{min-height:0;flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:minmax(0,1fr)}
 .gauges svg{width:100%;height:100%;--tone:var(--accent)}
-.gauges svg:nth-child(2){--tone:#89b4fa}
-.gauges svg:nth-child(3){--tone:#94e2d5}
-.light .gauges svg:nth-child(2){--tone:#235eaf}
-.light .gauges svg:nth-child(3){--tone:#00796b}
+.gauges svg{--tone:var(--accent-ink,var(--accent))}
+.gauges svg:nth-child(2){--tone:color-mix(in srgb,var(--accent-ink,var(--accent)) 78%,var(--text))}
+.gauges svg:nth-child(3){--tone:color-mix(in srgb,var(--accent-ink,var(--accent)) 60%,var(--text))}
 .ring{fill:none;stroke:color-mix(in srgb,var(--text) 15%,transparent);stroke-width:7;stroke-linecap:round}
 .fill{stroke:var(--tone)}
 .ticks{stroke:var(--muted);opacity:.5}

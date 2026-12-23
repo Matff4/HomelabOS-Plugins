@@ -32,11 +32,13 @@ function powerPlot(canvas, miniature = false) {
       }
     }
     const ink=color('accent');
+    const stroke = document.documentElement.classList.contains('light')
+      ? 'color-mix(in srgb,'+ink+' 60%,black)' : ink;
     const shade=ctx.createLinearGradient(0,0,0,h);
     shade.addColorStop(0,ink+'55');
     shade.addColorStop(1,ink+'02');
     ctx.lineJoin=ctx.lineCap='round';
-    ctx.strokeStyle=ink;
+    ctx.strokeStyle=stroke;
     ctx.lineWidth=miniature ? 1.7 : 2.2;
     let first=0;
     for(let i=0;i<points.length;i++){

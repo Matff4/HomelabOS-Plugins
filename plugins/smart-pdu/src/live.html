@@ -10,7 +10,7 @@
   #watts {font-size:clamp(20px,min(13vw,30vh),104px);font-weight:680;line-height:1;letter-spacing:-.05em}
   #watts.long {font-size:min(10vw,26vh)}
   .stats b.long {font-size:min(3.35vw,10vh)}
-  .unit {font-size:clamp(15px,min(5vw,13vh),36px);color:var(--accent)}
+  .unit {font-size:clamp(15px,min(5vw,13vh),36px);color:var(--accent-ink,var(--accent))}
   .trend {display:flex;flex-direction:column;min-width:0;gap:2px}
   .trend div:last-child {position:relative;flex:1}
   canvas {position:absolute;inset:0;width:100%;height:100%}
@@ -44,6 +44,7 @@
   <span><small>Power factor</small><b id="pf">—</b></span>
   <span><small>Battery</small><b id="battery_v">—</b></span>
 </div>
+<script src="/sdk/homelabos-sdk.js"></script>
 <script src="base.js"></script>
 <script src="plot.js"></script>
 <script>

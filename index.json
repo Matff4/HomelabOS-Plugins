@@ -1,14 +1,14 @@
 {
   "version": 1,
-  "updated_at": "2026-12-22T14:25:42+00:00",
+  "updated_at": "2026-12-22T20:15:16+00:00",
   "plugins": [
     {
       "id": "uptime",
       "name": "Uptime",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Large host uptime counter with live CPU hint from system stats.",
       "icon": "schedule",
-      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/uptime-1.0.1.tar.gz",
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/uptime-1.0.2.tar.gz",
       "api_version": 1,
       "homelabos_min": "1.0.0"
     },
@@ -25,12 +25,12 @@
     {
       "id": "cpu-fan",
       "name": "CPU Fan",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Install GPIO Core first. Pi 4 fan control with PWM on BCM 18 and tach on BCM 15. Requires PWM0 setup.",
       "icon": "mode_fan",
       "api_version": 1,
       "homelabos_min": "1.1.0",
-      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/cpu-fan-1.0.0.tar.gz"
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/cpu-fan-1.0.1.tar.gz"
     },
     {
       "id": "database-core",
@@ -45,22 +45,22 @@
     {
       "id": "smart-pdu",
       "name": "SmartPDU",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "description": "Live USB meter, 30 days of rack power history and a confirmed power cycle. Install Database Core first.",
       "icon": "electric_bolt",
       "api_version": 1,
       "homelabos_min": "1.2.0",
-      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/smart-pdu-1.1.0.tar.gz"
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/smart-pdu-1.1.1.tar.gz"
     },
     {
       "id": "pve",
       "name": "Proxmox VE",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "description": "Read-only cluster, node and guest widgets with fullscreen inventory and shared storage. Requires a paired PVE agent.",
       "icon": "dns",
       "api_version": 1,
       "homelabos_min": "1.4.0",
-      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/pve-1.1.1.tar.gz"
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/pve-1.1.2.tar.gz"
     },
     {
       "id": "vpro-kvm",

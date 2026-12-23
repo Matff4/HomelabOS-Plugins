@@ -11,7 +11,7 @@
   strong { font-size: clamp(16px, 7vw, 26px); font-variant-numeric: tabular-nums; }
   button { color: inherit; background: #8882; border: 0; border-radius: 6px;
            font: inherit; padding: 6px 3%; }
-  button[aria-pressed=true] { background: #89b4fa; color: #11111b; }
+  button[aria-pressed=true] { background: var(--accent,#89b4fa); color: #11111b; }
   #fault { color: #ed827f; font-size: 12px; text-align: center; }
   #fault:empty { display: none; }
   @media (max-height: 85px) {
@@ -32,6 +32,7 @@
 <div id="controls" aria-label="Fan duty">
   <button>Auto</button><button>25%</button><button>50%</button><button>75%</button><button>100%</button>
 </div>
+<script src="/sdk/homelabos-sdk.js"></script>
 <script>
   const byId = id => document.getElementById(id);
   const buttons = document.querySelectorAll('button');
