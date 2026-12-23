@@ -1,9 +1,9 @@
 {
   "id": "pve",
   "name": "Proxmox VE",
-  "version": "1.1.2",
+  "version": "2.0.0",
   "requires": {
-    "core": "1.4.0"
+    "core": "1.5.0"
   },
   "backend": "main.py",
   "components": [
@@ -20,15 +20,7 @@
       "min_size": {
         "w": 3,
         "h": 2
-      },
-      "settings": [
-        {
-          "key": "agent",
-          "type": "text",
-          "label": "Agent ID prefix (optional)",
-          "default": ""
-        }
-      ]
+      }
     },
     {
       "id": "pve_node",
@@ -45,12 +37,6 @@
         "h": 2
       },
       "settings": [
-        {
-          "key": "agent",
-          "type": "text",
-          "label": "Agent ID prefix (optional)",
-          "default": ""
-        },
         {
           "key": "node",
           "type": "text",
@@ -72,15 +58,7 @@
       "min_size": {
         "w": 3,
         "h": 2
-      },
-      "settings": [
-        {
-          "key": "agent",
-          "type": "text",
-          "label": "Agent ID prefix (optional)",
-          "default": ""
-        }
-      ]
+      }
     },
     {
       "id": "pve_inventory",
@@ -89,5 +67,7 @@
       "icon": "dashboard",
       "entry": "src/inventory.html"
     }
-  ]
+  ],
+  "credentials": true,
+  "settings_page": "src/settings.html"
 }

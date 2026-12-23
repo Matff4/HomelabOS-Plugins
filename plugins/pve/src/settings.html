@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Proxmox VE settings</title>
+<script src="/sdk/homelabos-sdk.js"></script>
+<style>
+  * { box-sizing:border-box }
+  body { margin:16px 20px; font:15px/1.4 system-ui; color:#cdd6f4; --field:#171724; --line:#47495d }
+  .light body { color:#34364e; --field:#fff; --line:#bbbfd0 }
+  form { display:grid; grid-template-columns:1fr 1.45fr; gap:14px }
+  label { min-width:0; font-weight:600 }
+  input,button { padding:10px 12px; font:inherit; border-radius:8px; border:1px solid var(--line); color:inherit }
+  input { display:block; width:100%; margin-top:5px; background:var(--field); font-weight:400 }
+  button { font-weight:650; cursor:pointer; background:transparent }
+  button:disabled { opacity:.55 }
+  button[type=submit] { background:var(--accent); color:#171724; border-color:transparent; margin-left:auto }
+  footer,p { grid-column:1/-1; margin:0 }
+  footer { display:flex; gap:10px }
+  #message { font-weight:600; min-height:22px }
+  @media(max-width:480px) { form { grid-template-columns:1fr } }
+</style>
+<body>
+<form method="post" autocomplete="off">
+  <p id="message" role="status">Checking connection…</p>
+  <label>Cluster label<input name="name" required maxlength="64" placeholder="Homelab"></label>
+  <label>HTTPS address<input name="url" required type="url" maxlength="255" placeholder="https://pve.example.net:8006"></label>
+  <label>Token ID<input name="token_id" required maxlength="192" placeholder="user@pve!monitor" spellcheck="false"></label>
+  <label>Token secret<input name="secret" type="password" required maxlength="256" autocomplete="new-password" placeholder="Enter to save or replace"></label>
+  <p>Use a read-only token. Grant audit access to both the user and token. The Pi verifies the certificate and tests access before replacing a saved connection.</p>
+  <footer>
+    <button id="forget" type="button" hidden>Forget connection</button>
+    <button type="submit" disabled>Test &amp; save</button>
+  </footer>
+</form>
+<script>
+const form = document.querySelector('form');
+const message = document.querySelector('#message');
+const forget = document.querySelector('#forget');
+const save = form.querySelector('[type=submit]');
+const fields = form.elements;
+const local = location.hostname === '127.0.0.1';
+async function request(method, body) {
+  const response = await fetch('/api/plugins/pve/connection', {
+    method, headers:{'X-HomelabOS':'console','Content-Type':'application/json'},
+    body, cache:'no-store'
+  });
+  if (!response.ok) {
+    if (response.status === 400) throw Error((await response.json()).detail);
+    throw Error('Use the kiosk or a local SSH tunnel. Check plugin health.');
+  }
+  return response.json();
+}
+async function load() {
+  if (!local) {
+    form.replaceChildren('Open Dashboard Settings on the kiosk or through a local SSH tunnel.');
+    return;
+  }
+  try {
+    const status = await request('GET');
+    fields.namedItem('name').value = status.name || 'Homelab';
+    fields.namedItem('url').value = status.url;
+    forget.hidden = !status.configured;
+    message.textContent = status.error || (status.configured ? 'Saved connection · Enter both token fields to replace it.' : 'Connect a Proxmox VE cluster');
+    save.disabled = false;
+  } catch (e) { message.textContent = e.message; }
+}
+form.onsubmit = async event => {
+  event.preventDefault();
+  save.disabled = forget.disabled = true;
+  message.textContent = 'Testing read-only access…';
+  const body = JSON.stringify(Object.fromEntries(new FormData(form)));
+  fields.namedItem('secret').value = '';
+  try {
+    const result = await request('PUT', body);
+    fields.namedItem('token_id').value = '';
+    message.textContent = 'Connected · ' + result.nodes + ' nodes · ' + result.guests + ' guests';
+    forget.hidden = false;
+  } catch (e) { message.textContent = e.message; }
+  finally { save.disabled = forget.disabled = false; }
+};
+forget.onclick = async () => {
+  if (!confirm('Remove the saved token and clear PVE readings on this Pi?')) return;
+  save.disabled = forget.disabled = true;
+  try { await request('DELETE'); form.reset(); await load(); }
+  catch (e) { message.textContent = e.message; }
+  finally { save.disabled = forget.disabled = false; }
+};
+load();
+</script>
+</body></html>

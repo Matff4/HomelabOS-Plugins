@@ -4,7 +4,7 @@ Official plugin catalog and packages for [HomelabOS](https://github.com/Matff4/H
 
 HomelabOS kiosks fetch [`index.json`](index.json) from this repository and install plugins from the tarball URLs listed there.
 
-See the [operator guide for the monitoring plugins](https://github.com/Matff4/HomelabOS/blob/master/docs/OPERATIONS.md#plugin-directory) and the [agent and PVE setup guide](https://github.com/Matff4/HomelabOS/blob/master/docs/PVE.md).
+See the [operator guide for the monitoring plugins](https://github.com/Matff4/HomelabOS/blob/master/docs/OPERATIONS.md#plugin-directory) and the [direct PVE and optional Agents guide](https://github.com/Matff4/HomelabOS/blob/master/docs/PVE.md).
 
 **[vPro-KVM pilot](https://github.com/Matff4/HomelabOS/blob/master/docs/VPRO_PILOT.md)** is a web-only integration. The marketplace package enables the separately installed HTTPS gateway through a local activation check. It creates no LCD components. Install the private MeshCentral service and gateway as an administrator before using the package. Host credentials and accounts belong to MeshCentral.
 
@@ -19,6 +19,7 @@ HomelabOS-Plugins/
 │   ├── cpu-fan/
 │   ├── database-core/
 │   ├── smart-pdu/
+│   ├── agents/
 │   ├── pve/
 │   └── vpro-kvm/
 ├── releases/               # Versioned .tar.gz packages (committed for v0.1)

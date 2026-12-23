@@ -1,0 +1,109 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Agents</title>
+<script src="/sdk/homelabos-sdk.js"></script>
+<style>
+body {font: 15px system-ui; color:#cdd6f4; margin:16px}
+.light body {color:#33354a}
+button,input {padding:10px 14px;border:0;border-radius:8px;font:inherit}
+input {width:100%;box-sizing:border-box}
+button {background:var(--accent);color:#171825;font-weight:600;cursor:pointer}
+button:disabled {opacity:.5}
+.danger {background:#f38ba8}
+.agent-row,.modal-footer {display:flex;align-items:center;gap:14px;justify-content:space-between;margin-top:12px}
+.agent-row small {display:block;opacity:.8}
+.agent-row span {margin-left:10px}
+.agent-online {font-weight:bold}
+.modal-footer {justify-content:flex-end}
+</style><body><p id="agent-status" role="status">Connecting…</p>
+        <div id="agent-invite" hidden>
+          <p>Paste into <strong>homelabos-agent pair</strong> within five minutes.</p>
+          <input readonly aria-label="One-time pairing code" autocomplete="off">
+        </div>
+        <div id="agent-list"></div>
+      <div class="modal-footer">
+        <button class="modal-btn" id="agent-cancel" hidden>Cancel pairing</button>
+        <button class="modal-btn primary" id="agent-create" disabled>Pair agent</button>
+      </div>
+<script>
+const el = id => document.getElementById('agent-' + id);
+const root = document;
+async function request(path = '', method = 'GET') {
+  const res = await fetch('/api/plugins/agents' + (path || '/status'), { method, headers: { 'X-HomelabOS': 'console' } });
+  if (res.status === 403) throw Error('Manage agents on the kiosk or through a local SSH tunnel.');
+  if (!res.ok) throw Error('Agent service unavailable. Check core logs.');
+  return await res.json();
+}
+
+  const input = root.querySelector('input');
+  input.onclick = () => input.select();
+
+
+  function deviceRow(device) {
+    const row = document.createElement('div');
+    row.className = 'agent-row';
+    const details = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = device.name;
+    const state = document.createElement('span');
+    state.textContent = device.online ? 'Online' : device.last_seen ? 'Offline' : 'No report yet';
+    state.className = device.online ? 'agent-online' : '';
+    const subtitle = document.createElement('small');
+    const seen = device.last_seen ? new Date(device.last_seen * 1000).toLocaleString() : '';
+    subtitle.textContent = [device.id.slice(0, 10), device.version && 'v' + device.version,
+      device.integrations.join(', ').toUpperCase(), seen && 'Last report ' + seen,
+      'Expires ' + new Date(device.expires * 1000).toLocaleDateString()].filter(Boolean).join(' · ');
+    details.append(title, state, subtitle);
+    const revoke = document.createElement('button');
+    revoke.className = 'modal-btn danger';
+    revoke.textContent = 'Revoke';
+    revoke.onclick = async () => {
+      if (!confirm('Revoke ' + device.name + '? Pairing will be required again.')) return;
+      try { await request('/' + device.id, 'DELETE'); await refresh(); }
+      catch (error) { alert(error.message); }
+    };
+    row.append(details, revoke);
+    return row;
+  }
+
+  let serial = 0;
+  async function refresh() {
+    const current = ++serial;
+    try {
+      const data = await request();
+      if (current !== serial || !document.body.isConnected) return;
+      const devices = data.devices;
+      el('create').disabled = data.pairing;
+      el('cancel').hidden = !data.pairing;
+      if (!data.pairing) input.value = '';
+      el('invite').hidden = !input.value;
+      el('status').textContent = `TLS · TCP ${data.port}   /   ${devices.filter(d => d.online).length} of ${devices.length} online` +
+        (data.pairing ? '   /   Waiting for enrollment' : devices.length ? '' : '   /   Pair a collector to begin');
+      const list = el('list');
+      const key = JSON.stringify(devices);
+      if (list.dataset.key !== key) {
+        list.dataset.key = key;
+        list.replaceChildren(...devices.map(deviceRow));
+      }
+    } catch (error) {
+      el('status').textContent = error.message;
+      el('create').disabled = true;
+      el('invite').hidden = true;
+    }
+  }
+
+  async function invite(create) {
+    serial++;
+    el('create').disabled = true;
+    try {
+      const result = await request('/invite', create ? 'POST' : 'DELETE');
+      input.value = result.code ?? '';
+    } catch (error) {
+      alert(error.message);
+    }
+    await refresh();
+  }
+  el('create').onclick = () => void invite(true);
+  el('cancel').onclick = () => void invite(false);
+  void refresh();
+
+setInterval(refresh,3000);
+</script></body></html>

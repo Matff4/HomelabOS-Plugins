@@ -4,7 +4,7 @@ const main = document.querySelector('main');
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 root.classList.toggle('light', query.get('theme') === 'light');
-let config = {}, sources = [], source = '', tab = 'Nodes', filter = '', last = '';
+let config = {}, sources = [], tab = 'Nodes', filter = '', last = '';
 const text = s => String(s ?? '—').replace(/[<>&"']/g, c =>
   ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'})[c]);
 const pct = value => value == null ? '—' : Math.round(value * 100) + '%';
@@ -70,7 +70,7 @@ function widget(c) {
 function inventory(c) {
   const tabs = ['Nodes','Guests','Storage'];
   const header = `<nav>${tabs.map(t=>`<button data-tab="${t}" aria-pressed="${tab===t}">${t}</button>`).join('')}
-    <select aria-label="Agent" id="source">${options(sources.map(x=>[x.id,x.name]),c.id)}</select>`;
+    <strong>${text(c.name)}</strong>`;
   if (c.error) return header + '</nav><strong>'+text(c.error)+'</strong>';
   const labels = tab==='Nodes' ? ['Node','State','CPU','RAM','Root disk','Guests up','Uptime'] :
     tab==='Guests' ? ['Guest','ID','Type','Node','State','CPU','RAM','Uptime'] :
@@ -98,11 +98,9 @@ function inventory(c) {
 }
 
 function render() {
-  const matches = sources.filter(c => !config.agent || c.id.startsWith(String(config.agent).trim()));
-  const c = matches.find(c=>c.id===source) || matches[0];
+  const c = sources[0];
   const scroll = main.querySelector('section')?.scrollTop || 0;
-  if (!sources.length) main.textContent = 'Pair an agent with PVE enabled in Dashboard Settings → Agents.';
-  else if (!c || (matches.length>1 && view!=='inventory')) main.textContent = 'Select one agent ID in widget settings.';
+  if (!c) main.textContent = 'Connect in Dashboard Settings → Proxmox VE.';
   else if (view==='inventory') main.innerHTML = inventory(c);
   else if (c.error) main.textContent = c.name+' · '+c.error;
   else main.innerHTML = widget(c);
@@ -111,7 +109,6 @@ function render() {
 }
 main.onclick = e => { if(e.target.dataset.tab){tab=e.target.dataset.tab; render();} };
 main.onchange = e => {
-  if(e.target.id==='source'){source=e.target.value;filter='';}
   if(e.target.id==='node') {
     config = {...config,selectedNode:e.target.value};
     parent.postMessage({type:'SAVE_WIDGET_CONFIG',instanceId:query.get('instance'),config},location.origin);
@@ -158,7 +155,8 @@ async function refresh(){
     return;
   } finally {setTimeout(refresh,failures===1 ? 1000 : 5000);}
   failures=0;
-  notice.hidden=true;
+  notice.hidden=!sources[0]?.stale;
+  if (!notice.hidden) notice.textContent='Stale data · '+sources[0].stale;
   if (data!==last) { last=data; render(); }
 }
 refresh();

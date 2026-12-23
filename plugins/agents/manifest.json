@@ -1,0 +1,12 @@
+{
+  "id": "agents",
+  "name": "Agents",
+  "version": "1.0.0",
+  "api_version": 1,
+  "requires": {
+    "core": "1.5.0"
+  },
+  "backend": "main.py",
+  "settings_page": "src/settings.html",
+  "components": []
+}
