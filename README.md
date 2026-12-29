@@ -66,3 +66,4 @@ The store activates installed plugins immediately. To refresh the offline catalo
 | `cpu-fan` | CPU Fan | Pi 4 PWM0 on BCM 18, tach on BCM 15, requires GPIO Core and board setup |
 | `database-core` | Database Core | Persistent SQLite transaction service per plugin on HomelabOS 1.2+ |
 | `smart-pdu` | SmartPDU | Live USB metering, history and confirmed controller-timed power cycle. Requires Database Core |
+| `dhcp` | DHCP Server | Fullscreen wired DHCPv4 settings and active leases. Install the [Pi helper](https://github.com/Matff4/HomelabOS/blob/master/docs/DHCP.md) before use. Stop DHCP before removing the controls. |

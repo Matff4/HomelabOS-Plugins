@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DHCP Server</title>
+<link rel="stylesheet" href="style.css">
+<script src="/sdk/homelabos-sdk.js"></script>
+<body>
+<header>
+  <span id="state">Checking</span>
+  <strong id="network">Wired LAN</strong>
+  <small id="summary"></small>
+  <button id="refresh">Refresh</button>
+  <button id="toggle" disabled>Start DHCP</button>
+</header>
+<main>
+<section>
+  <h2>IPv4 address pool <small id="capacity"></small></h2>
+  <form autocomplete="off">
+    <fieldset disabled>
+      <label>First address<input name="start" required inputmode="decimal" maxlength="15"></label>
+      <label>Last address<input name="end" required inputmode="decimal" maxlength="15"></label>
+      <label>Gateway<input name="gateway" required inputmode="decimal" maxlength="15"></label>
+      <label>DNS server<input name="dns" required inputmode="decimal" maxlength="15"></label>
+      <label>LAN domain<input name="domain" maxlength="253" placeholder="Optional" spellcheck="false"></label>
+      <label>Lease in minutes<input name="minutes" type="number" min="2" max="10080" required></label>
+    </fieldset>
+    <footer><small id="note"></small><button class="primary" id="save" disabled>Save pool</button></footer>
+  </form>
+</section>
+<section>
+  <h2>Active leases <small id="count"></small></h2>
+  <div class="scroll">
+    <table><thead><tr><th>Device</th><th>IPv4 address</th><th>Time left</th></tr></thead><tbody></tbody></table>
+    <p id="blank"></p>
+  </div>
+</section>
+</main>
+<p role="status" id="message"></p>
+<dialog>
+  <h2 id="question"></h2>
+  <p id="warning"></p>
+  <footer><button id="cancel">Cancel</button><button id="confirm" class="primary">Confirm</button></footer>
+</dialog>
+<script src="app.js"></script>
+</body></html>

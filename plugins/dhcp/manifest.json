@@ -1,0 +1,11 @@
+{
+  "id": "dhcp",
+  "name": "DHCP Server",
+  "version": "1.0.0",
+  "api_version": 1,
+  "requires": {"core": "1.5.0"},
+  "backend": "main.py",
+  "components": [
+    {"type": "app", "id": "dhcp_server", "name": "DHCP Server", "icon": "lan", "entry": "src/index.html"}
+  ]
+}
