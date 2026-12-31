@@ -54,6 +54,27 @@ function widget(c) {
     return label + gauges(...groups,fraction('All up',running,c.guests.length)) +
       footer(stopped+' stopped', (c.guests.length-running-stopped)+' other states');
   }
+  if (view === 'storage') {
+    const active=c.storage.filter(s=>s.status==='available');
+    const measured=active.filter(s=>s.maxdisk && s.disk!=null)
+      .sort((a,b)=>b.disk/b.maxdisk-a.disk/a.maxdisk);
+    const fullest=measured[0];
+    return label + gauges(fraction('Available',active.length,c.storage.length),
+      dial('Fullest',fullest?fullest.disk/fullest.maxdisk:null),
+      fraction('≥ 85% full',measured.filter(s=>s.disk/s.maxdisk>=.85).length,measured.length))+
+      (fullest?footer(text(fullest.storage)+' · '+(fullest.shared?'Shared':text(fullest.node)),
+        size(fullest.maxdisk-fullest.disk)+' free'):footer('No capacity readings',''));
+  }
+  if (view === 'tasks') {
+    const rows=c.jobs;
+    const completed=rows.filter(j=>j.result==='Completed').length;
+    const running=rows.filter(j=>!j.done).length;
+    return '<header><strong>Recent tasks</strong><small>From this Pi</small></header>'+
+      gauges(fraction('Active',running,rows.length),fraction('Complete',completed,rows.length),
+        fraction('Review',rows.length-completed-running,rows.length))+
+      (rows.length?footer(text(rows[0].action)+' · '+text(rows[0].vmid),text(rows[0].result)):
+        footer('No tasks since startup',''));
+  }
   const pinned = String(config.node || '').trim();
   const target = pinned || config.selectedNode;
   const n = target ? c.nodes.find(n=>n.node===target) : c.nodes[0];
@@ -132,7 +153,7 @@ let failures=0;
 async function refresh(){
   let data;
   try {
-    const res=await fetch('/api/plugins/pve/status',{headers:{'X-HomelabOS':'console'},signal:AbortSignal.timeout(4500)});
+    const res=await fetch('/api/plugins/pve/'+(view==='tasks'?'operations':'status'),{headers:{'X-HomelabOS':'console'},signal:AbortSignal.timeout(4500)});
     if (res.status===403 || res.status===401) {
       sources=[]; last=''; failures=0; notice.hidden=true;
       main.textContent='View on kiosk or via local SSH tunnel.';
@@ -140,7 +161,8 @@ async function refresh(){
     }
     if (!res.ok) throw new Error(String(res.status));
     data=await res.text();
-    const next=JSON.parse(data);
+    const response=JSON.parse(data);
+    const next=view==='tasks'?response.clusters.map(c=>({...c,jobs:response.jobs})):response;
     if (!Array.isArray(next)) throw new Error('Invalid snapshot');
     sources=next;
   } catch {

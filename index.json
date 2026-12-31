@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T16:17:03+00:00",
+  "updated_at": "2026-12-31T16:25:32+00:00",
   "plugins": [
     {
       "id": "uptime",
@@ -55,12 +55,12 @@
     {
       "id": "pve",
       "name": "Proxmox VE",
-      "version": "2.2.0",
+      "version": "2.2.1",
       "description": "Configure monitoring, guest power controls and manual backups on the touchscreen.",
       "icon": "hub",
       "api_version": 1,
       "homelabos_min": "1.6.0",
-      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/pve-2.2.0.tar.gz"
+      "tarball_url": "https://raw.githubusercontent.com/Matff4/HomelabOS-Plugins/master/releases/pve-2.2.1.tar.gz"
     },
     {
       "id": "vpro-kvm",

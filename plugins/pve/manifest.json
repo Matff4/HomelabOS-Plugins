@@ -1,7 +1,7 @@
 {
   "id": "pve",
   "name": "Proxmox VE",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "requires": {
     "core": "1.6.0"
   },
@@ -65,6 +65,14 @@
         "w": 3,
         "h": 2
       }
+    },
+    {
+      "id":"pve_storage","name":"PVE Storage","type":"widget","icon":"storage",
+      "entry":"src/storage.html","size":{"w":4,"h":2},"min_size":{"w":3,"h":2}
+    },
+    {
+      "id":"pve_tasks","name":"PVE Tasks","type":"widget","icon":"assignment",
+      "entry":"src/tasks.html","size":{"w":4,"h":2},"min_size":{"w":3,"h":2}
     },
     {
       "id": "pve_inventory",
