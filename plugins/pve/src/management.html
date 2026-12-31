@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PVE Management</title><link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="operations.css"><body data-mode="management">
+<main><nav><strong id="stats">Proxmox VE</strong><select id="nodes" aria-label="Node"></select>
+<select id="guest" aria-label="Guest"></select><button id="refresh">Refresh</button></nav>
+<section id="content"><div id="actions"><p id="details">Loading…</p>
+<div id="controls"></div></div><aside><b>Recent tasks on this Pi</b><div id="jobs"></div></aside></section>
+<div role="status" id="notice"></div></main>
+<dialog><h2 id="question"></h2><p id="warning"></p><footer><button id="cancel">Cancel</button><button id="confirm"></button></footer></dialog>
+<script src="/sdk/homelabos-sdk.js"></script><script src="operations.js"></script></body></html>

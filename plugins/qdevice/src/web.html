@@ -48,17 +48,26 @@ ol{padding-left:22px}
 </section>
 <aside>
 <h2>Pair with Proxmox VE</h2>
+<details><summary style="cursor:pointer;color:var(--tone);font-weight:650">Configuration Instructions</summary>
+<p>Use root shells on each Proxmox node. No API token, PVE plugin or guest agent is involved. Verify the witness shows required TLS and client certificates above. Allow both nodes to reach the Pi over TCP 5403 and the setup node over SSH (TCP 22).</p>
 <p>QNetd runs on this Pi. The QDevice client runs on each cluster member. Only pair a healthy, quorate two-node cluster with both members online and no existing QDevice.</p>
 <h3>1 · On both nodes</h3><pre>pvecm status
-apt install corosync-qdevice</pre>
+apt update
+apt install corosync-qdevice
+ip route get <span id="route">PI_IP</span></pre>
+<p>Confirm Nodes = 2, Quorate = Yes, expected votes = 2 and both members online. An offline third member still counts. Stop if the topology differs. Copy Name exactly from pvecm status. Enter each route’s src address above, then Save monitor.</p>
 <h3>2 · On one node only</h3>
 <p>Verify the Pi’s SSH host key. Proxmox needs authorized root SSH access to the Pi during setup and can copy the cluster key. Review that access afterwards. Never paste SSH keys into this page.</p>
+<p>Authorize the setup node’s root public key on the Pi first. Verify the host fingerprint independently on the Pi with <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>. Test from the setup node before proceeding.</p>
+<pre id="ssh">ssh root@PI_IP true</pre>
 <pre id="setup">Waiting for the witness address…</pre>
 <h3>3 · Verify quorum</h3>
 <pre>pvecm status
 corosync-qdevice-tool -s</pre>
 <p>Check for a live QDevice, three expected votes and quorum of two. A connected client alone does not confirm a vote.</p>
 <p>Keep the Pi running. Remove the QDevice from Proxmox before retiring the witness or changing membership.</p>
+<p>Refresh the monitor. Both nodes should show Connected. If the witness sees two clients but a node is missing here, compare the live client report with your saved cluster name and source addresses.</p>
+</details>
 </aside>
 </main>
 <script>
@@ -79,6 +88,8 @@ async function update(save=false){
         for(const key of ['tls','clients','clusters']) $(key).textContent=status?.[key]??'—';
         $('address').textContent=status?status.address+':5403':'—';
         $('setup').textContent=status?'pvecm qdevice setup '+status.address:'Waiting for the witness address…';
+        $('route').textContent=status?.address||'PI_IP';
+        $('ssh').textContent='ssh root@'+$('route').textContent+' true';
         $('details').textContent=status?(status.details||'No connected clients.'):'Unavailable';
         $('peers').replaceChildren();
         if(watch)for(const ip of [watch.first,watch.second]){

@@ -1,14 +1,14 @@
 {
   "id": "pve",
   "name": "Proxmox VE",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "requires": {
     "core": "1.6.0"
   },
   "backend": "main.py",
   "web": {
     "page": "src/web.html",
-    "description": "Connect a Proxmox cluster and manage its read-only API token.",
+    "description": "Configure monitoring, guest power controls and manual backups on the touchscreen.",
     "icon": "hub",
     "routes": {"connection": ["GET", "PUT", "DELETE"]}
   },
@@ -68,10 +68,24 @@
     },
     {
       "id": "pve_inventory",
-      "name": "Proxmox VE",
+      "name": "PVE Overview",
       "type": "app",
       "icon": "dashboard",
       "entry": "src/inventory.html"
+    },
+    {
+      "id": "pve_management",
+      "name": "PVE Management",
+      "type": "app",
+      "icon": "tune",
+      "entry": "src/management.html"
+    },
+    {
+      "id": "pve_backups",
+      "name": "PVE Backups",
+      "type": "app",
+      "icon": "backup",
+      "entry": "src/backups.html"
     }
   ],
   "credentials": true,

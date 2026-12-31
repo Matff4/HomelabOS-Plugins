@@ -34,17 +34,42 @@ ol{padding-left:22px}
 <label>Token ID<input required name="token_id" maxlength="192" placeholder="user@pve!monitor" spellcheck="false"></label>
 <label>Token secret<input type="password" required name="secret" maxlength="256" placeholder="Enter to save or replace" autocomplete="new-password"></label>
 <small>The Pi verifies the certificate and tests access before saving. A failed test keeps your existing settings.</small>
+<label><input type="checkbox" name="manage" style="display:inline;width:auto"> Enable touchscreen management</label>
+<p>Anyone using the local display can confirm guest power and backup actions. Leave unchecked for monitoring only.</p>
 <footer><button type="button" class="error" id="remove" hidden>Forget connection</button><button class="primary" id="save" disabled>Test &amp; save</button></footer>
 </form>
 <div id="confirm" hidden><p>Remove the token and stop PVE monitoring on this Pi? Your dashboard tiles will stay in place.</p>
 <footer><button id="cancel">Cancel</button><button id="forget" class="error">Remove saved token</button></footer></div>
 </section>
 <aside>
-<h2>Read-only access</h2>
-<ol><li>In Proxmox VE, create a monitoring user and a privilege-separated API token.</li>
-<li>Grant both identities the PVEAuditor role at / with propagation, or a custom role with Sys.Audit, VM.Audit and Datastore.Audit.</li>
-<li>Use a trusted HTTPS hostname for the cluster. Direct port 8006 also requires a trusted certificate matching its address.</li></ol>
-<p>One connection supplies the cluster, node and guest panels. The saved token stays on the Pi.</p>
+<h2>One cluster, one connection</h2>
+<p>The Pi checks inventory access before saving. Proxmox enforces guest and storage permissions when you run a task.</p>
+<details style="margin-top:16px"><summary style="cursor:pointer;color:var(--tone);font-weight:650">Configuration Instructions</summary>
+<ol>
+<li>In Datacenter → Permissions → Users add <code>homelabos@pve</code> in the Proxmox VE realm. Under API Tokens create <code>panel</code> for this user with Privilege Separation enabled. Copy the secret once.</li>
+<li>Under Permissions → Roles add the following custom roles with exactly the listed privileges.</li>
+</ol>
+<h3>Monitoring · required</h3>
+<pre>HOSView
+Sys.Audit
+VM.Audit
+Datastore.Audit</pre>
+<p>Grant on <code>/</code> with Propagate enabled to see nodes, tasks, guests and storage.</p>
+<h3>Guest actions · optional</h3>
+<pre>HOSGuest
+VM.PowerMgmt
+VM.Backup</pre>
+<p>Grant on <code>/vms/100</code> for guest 100, repeating for each managed VM or LXC. For all guests use <code>/vms</code> with Propagate. For backups alone omit VM.PowerMgmt. For power alone omit VM.Backup and skip the next role.</p>
+<h3>Backup destination</h3>
+<pre>HOSBackupTarget
+Datastore.AllocateSpace</pre>
+<p>Grant on <code>/storage/STORE_ID</code> for each selected backup store. Enable VZDump backup file content and make it available on the guest’s node.</p>
+<h3>Apply each grant twice</h3>
+<p>Datacenter → Permissions → Add → User Permission for <code>homelabos@pve</code>. Repeat with API Token Permission for <code>homelabos@pve!panel</code> at the same path with the same role and propagation. Both must have access. No root, SSH, Sys.Modify or node power permission is needed.</p>
+<h3>Connect</h3>
+<p>Use a trusted HTTPS origin without a path. Port 8006 requires a trusted matching certificate. Enter the complete token ID and the secret separately. Enable management if desired, then Test &amp; save. Re-enter both token fields when saving changes.</p>
+<p>On the display choose Edit → + to add PVE Overview, PVE Management or PVE Backups. Choose a node and guest. Backups use snapshot mode without requesting pruning. Check PVE Tasks for failures.</p>
+</details>
 </aside>
 </main>
 <script>
@@ -62,6 +87,7 @@ async function apply(method,body){
         if(method==='GET'){
             fields.namedItem('name').value=data.name||'Homelab';
             fields.namedItem('url').value=data.url||'';
+            fields.namedItem('manage').checked=!!data.manage;
             $('remove').hidden=!data.configured;
             say(data.error||(data.configured?'Saved connection · Enter both token fields to replace it.':'No cluster connected.'),!!data.error);
         }else if(method==='PUT'){

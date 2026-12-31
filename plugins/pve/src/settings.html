@@ -26,7 +26,8 @@
   <label>HTTPS address<input name="url" required type="url" maxlength="255" placeholder="https://pve.example.net:8006"></label>
   <label>Token ID<input name="token_id" required maxlength="192" placeholder="user@pve!monitor" spellcheck="false"></label>
   <label>Token secret<input name="secret" type="password" required maxlength="256" autocomplete="new-password" placeholder="Enter to save or replace"></label>
-  <p>Use a read-only token. Grant audit access to both the user and token. The Pi verifies the certificate and tests access before replacing a saved connection.</p>
+  <label><input type="checkbox" name="manage" style="display:inline;width:auto"> Enable touchscreen management</label>
+  <p>Anyone at the display can confirm actions when enabled. See Configuration Instructions in the HTTPS portal for guest and storage permissions.</p>
   <footer>
     <button id="forget" type="button" hidden>Forget connection</button>
     <button type="submit" disabled>Test &amp; save</button>
@@ -59,6 +60,7 @@ async function load() {
     const status = await request('GET');
     fields.namedItem('name').value = status.name || 'Homelab';
     fields.namedItem('url').value = status.url;
+    fields.namedItem('manage').checked = !!status.manage;
     forget.hidden = !status.configured;
     message.textContent = status.error || (status.configured ? 'Saved connection · Enter both token fields to replace it.' : 'Connect a Proxmox VE cluster');
     save.disabled = false;
@@ -67,7 +69,7 @@ async function load() {
 form.onsubmit = async event => {
   event.preventDefault();
   save.disabled = forget.disabled = true;
-  message.textContent = 'Testing read-only access…';
+  message.textContent = 'Testing inventory access…';
   const body = JSON.stringify(Object.fromEntries(new FormData(form)));
   fields.namedItem('secret').value = '';
   try {

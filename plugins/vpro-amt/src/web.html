@@ -1,0 +1,183 @@
+<title>Direct Intel AMT console</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--panel:#1f2130;--edge:#383b50;--text:#e5e8ff;--muted:#a9adc3;--accent:#89b4fa;font:14px/1.45 system-ui;color:var(--text)}
+.light{color-scheme:light;--text:#26293e;--muted:#545878;--edge:#dce0ea;--panel:#fff}
+body{margin:0;display:flex;flex-direction:column;height:100dvh;background:var(--panel);border-radius:14px;overflow:hidden}
+header,footer,nav{display:flex;gap:8px;align-items:center;padding:10px 12px;flex-wrap:wrap}
+footer{justify-content:space-between;font-size:13px;color:var(--muted)}
+button,select{cursor:pointer;background:var(--panel);color:inherit;border:1px solid var(--edge);font:inherit;font-weight:600;min-height:38px;border-radius:8px;padding:7px 12px}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button:not(:disabled):hover{border-color:var(--accent)}
+.primary,[aria-pressed=true]{background:var(--accent);color:#14151e;border-color:transparent}
+#power{margin-left:auto}
+#state{margin:0 6px;font-weight:600}
+#frame{position:relative;min-height:0;flex:1;background:#08090d;overflow:auto;display:flex}
+canvas{display:block;flex:none;margin:auto;touch-action:none;outline-offset:-2px;outline-color:var(--accent)}
+[hidden]{display:none!important}
+#standby{margin:auto;text-align:center;color:#cdd3e9;max-width:520px;padding:18px}
+#standby h2{margin:8px 0}
+#standby p{color:#acb2cc;margin:4px 0}
+dialog{background:var(--panel);color:inherit;border-radius:16px;border:1px solid var(--edge);max-width:min(95vw,500px);padding:24px}
+dialog::backdrop{background:#0009}
+dialog h2{margin:0 0 14px}
+dialog button{margin:4px}
+#confirm{color:#fff;background:#b53243}
+#keys{max-height:34vh;overflow:auto;justify-content:center;gap:5px}
+#keys button{min-width:40px;padding:4px 9px}
+@media(max-width:650px){header{gap:4px;padding:7px}button,select{padding:5px 8px}#state{font-size:12px}footer{gap:4px}}
+</style>
+<header>
+<select id="host" aria-label="Host"></select>
+<button class="primary" id="toggle" disabled>Connect</button>
+<span id="state"></span><button id="refresh" title="Check power and inventory">Refresh</button>
+<button id="input" disabled aria-pressed="false">View only</button>
+<button id="keyboard" disabled>Keyboard</button>
+<select id="scale" aria-label="Scale"><option value="fit">Fit</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+<button id="full">Fullscreen</button><button id="power" disabled>Power</button>
+</header>
+<div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas></div>
+<nav id="keys" hidden></nav>
+<footer><span id="meta"></span><span id="status" role="status">Ready</span></footer>
+<dialog id="menu"><h2>Host power</h2><p id="target"></p><button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button><button id="close">Cancel</button></dialog>
+<dialog id="check"><h2 id="question"></h2><p id="impact"></p><button id="cancel" autofocus>Cancel</button><button id="confirm">Confirm</button></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+let connected=false,enabled=false,started=false,ticket,version=0,hostList=[],failure='';
+const held=new Set();
+function status(msg){$('status').textContent=msg;}
+function host(){return $('host').value;}
+function fit(){
+  const ratio=$('scale').value==='fit'?Math.min($('frame').clientWidth/canvas.width,$('frame').clientHeight/canvas.height):Number($('scale').value);
+  canvas.style.width=Math.floor(canvas.width*ratio)+'px';canvas.style.height=Math.floor(canvas.height*ratio)+'px';
+  canvas.style.imageRendering=ratio>=1?'pixelated':'auto';
+}
+new ResizeObserver(fit).observe($('frame'));
+$('scale').onchange=fit;
+$('full').onclick=async()=>{
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
+  catch{status('Browser blocked fullscreen.');}
+};
+document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';};
+async function refresh(){
+  const stamp=++version,slot=host();
+  if(!slot)return;
+  $('state').textContent='Checking…';$('meta').textContent=hostList.find(x=>x.slot===slot).ip;
+  try{
+    const data=await portal('status','POST',{slot});
+    if(stamp!==version)return;
+    $('state').textContent=data.power;
+    const info=await portal('inventory','POST',{slot});
+    if(stamp===version)$('meta').textContent+=' · '+info.model+' · KVM '+({'2':'enabled','3':'disabled','6':'ready'}[info.kvm]||info.kvm);
+  }catch(e){if(stamp===version){$('state').textContent='Check AMT';status(e.message);}}
+}
+$('refresh').onclick=refresh;
+$('host').onchange=()=>{$('title').textContent=host();refresh();};
+portal('hosts').then(hosts=>{
+  hostList=hosts;
+  for(const h of hosts)$('host').add(new Option(h.slot,h.slot));
+  if(!hosts.length){status('Provision the host addresses and certificate pins on the Pi.');return;}
+  $('toggle').disabled=$('power').disabled=false;
+  $('host').onchange();
+}).catch(e=>status(e.message));
+function send(bytes){if(connected&&enabled)portalStream({stream:'input',bytes:bytes.buffer});}
+function key(code,down){
+  const msg=new Uint8Array(8);msg[0]=4;msg[1]=+down;new DataView(msg.buffer).setUint32(4,code);
+  send(msg); if(down)held.add(code);else held.delete(code);
+}
+function release(){for(const code of held)key(code,false);}
+function input(on){
+  release();enabled=on;
+  $('input').setAttribute('aria-pressed',String(enabled));$('input').textContent=enabled?'Input on':'View only';
+  $('keyboard').disabled=!enabled;
+  if(enabled)canvas.focus();else $('keys').hidden=true;
+}
+$('input').onclick=()=>input(!enabled);
+$('keyboard').onclick=()=>{$('keys').hidden=!$('keys').hidden;};
+const keys={Escape:0xff1b,Delete:0xffff,Enter:0xff0d,Tab:0xff09,Backspace:0xff08,Home:0xff50,End:0xff57,PageUp:0xff55,PageDown:0xff56,ArrowLeft:0xff51,ArrowUp:0xff52,ArrowRight:0xff53,ArrowDown:0xff54,Shift:0xffe1,Control:0xffe3,Alt:0xffe9,Meta:0xffeb,Insert:0xff63};
+for(let i=1;i<=12;i++)keys['F'+i]=0xffbd+i;
+for(const name of ['Escape','Delete',...Array.from({length:12},(_,i)=>'F'+(i+1)),'Tab','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Enter','Ctrl+Alt+Del']){
+  const b=document.createElement('button');b.textContent=name.replace('Arrow','');
+  b.onclick=()=>{if(!enabled)return;canvas.focus();const codes=name==='Ctrl+Alt+Del'?[keys.Control,keys.Alt,keys.Delete]:[keys[name]];
+    codes.forEach(k=>key(k,true));setTimeout(()=>codes.reverse().forEach(k=>{if(held.has(k))key(k,false);}),100);};
+  $('keys').append(b);
+}
+canvas.onkeydown=canvas.onkeyup=e=>{
+  if(!enabled)return;
+  e.preventDefault();
+  const code=keys[e.key]||(e.key.length===1?e.key.codePointAt(0):0);
+  if(code)key(code,e.type==='keydown');
+};
+canvas.onblur=release;
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=e=>{
+  if(!enabled)return;
+  if(e.type==='pointerdown'){canvas.focus();canvas.setPointerCapture(e.pointerId);}
+  const rect=canvas.getBoundingClientRect(),data=new Uint8Array(6),v=new DataView(data.buffer);
+  data[0]=5;data[1]=(e.buttons&1)|((e.buttons&2)<<1)|((e.buttons&4)>>1);
+  v.setUint16(2,Math.max(0,Math.min(canvas.width-1,(e.clientX-rect.left)*canvas.width/rect.width)));
+  v.setUint16(4,Math.max(0,Math.min(canvas.height-1,(e.clientY-rect.top)*canvas.height/rect.height)));
+  send(data);
+};
+function closeSession(msg){
+  input(false);connected=started=false;portalStream({stream:'close'});
+  $('toggle').textContent='Connect';$('host').disabled=false;$('input').disabled=true;
+  $('standby').hidden=false;canvas.hidden=true;canvas.width=1;
+  $('subtitle').textContent=msg;status('Disconnected');
+}
+$('toggle').onclick=()=>{
+  if(started){closeSession('Session closed.');return;}
+  failure='';started=true;$('host').disabled=true;$('toggle').textContent='Disconnect';
+  $('subtitle').textContent='Waiting for the encrypted display stream…';status('Connecting');
+  portalStream({stream:'open',slot:host()});
+};
+function draw(buf){
+  const v=new DataView(buf);
+  let p=0;
+  while(p<buf.byteLength){
+    const x=v.getUint16(p),y=v.getUint16(p+2),w=v.getUint16(p+4),h=v.getUint16(p+6);p+=8;
+    if(x+w>canvas.width||y+h>canvas.height||!w||!h||p+w*h*2>buf.byteLength)throw Error('Invalid video region');
+    const img=ctx.createImageData(w,h),out=img.data;
+    for(let i=0;i<out.length;i+=4){
+      const c=v.getUint16(p,true);p+=2;
+      out[i]=(c>>11)*255/31;out[i+1]=((c>>5)&63)*255/63;out[i+2]=(c&31)*255/31;out[i+3]=255;
+    }
+    ctx.putImageData(img,x,y);
+  }
+  status('Live · '+canvas.width+' × '+canvas.height);
+}
+window.addEventListener('portal-frame',({detail})=>{
+  if(!started)return;
+  try{
+    if(detail==='closed'){closeSession(failure||'Video connection ended.');return;}
+    if(detail instanceof ArrayBuffer){draw(detail);return;}
+    const info=JSON.parse(detail);
+    if(info.error){failure=info.error;status(failure);return;}
+    connected=true;$('standby').hidden=true;canvas.hidden=false;$('input').disabled=false;
+    canvas.width=info.width;canvas.height=info.height;fit();
+    status('Connected · waiting for pixels');
+  }catch{closeSession('Video format changed. Reconnect to refresh.');}
+});
+$('power').onclick=()=>{$('target').textContent=host();$('menu').showModal();};
+$('close').onclick=()=>$('menu').close();
+$('cancel').onclick=()=>$('check').close();
+for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=async()=>{
+  const slot=host(),action=btn.dataset.action;
+  $('menu').close();
+  try{
+    const result=await portal('prepare','POST',{slot,action});
+    if(host()!==slot)return;
+    ticket=result.ticket;$('question').textContent=btn.textContent+' · '+slot+'?';
+    $('impact').textContent=action==='on'?'Start this physical host.':'Immediate interruption to all guests. Unsaved data may be lost.';
+    $('check').showModal();
+  }catch(e){status(e.message);}
+};
+$('confirm').onclick=async()=>{
+  $('check').close();$('power').disabled=true;
+  try{await portal('power','POST',{ticket});status('Request accepted by firmware.');setTimeout(refresh,4000);}
+  catch(e){status(e.message);}
+  finally{ticket=null;$('power').disabled=false;}
+};
+</script>

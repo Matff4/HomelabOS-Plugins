@@ -10,6 +10,8 @@ See the [operator guide for the monitoring plugins](https://github.com/Matff4/Ho
 
 ## Layout
 
+The [direct AMT pilot](https://github.com/Matff4/HomelabOS/blob/master/docs/DIRECT_AMT.md) is a separate package from vPro-KVM. It requires the core 1.7 gateway and pre-provisioned, pinned host credentials. PVE 2.2 adds opt-in local controls for individual guests and snapshot backups. The PVE and QDevice web pages include configuration instructions.
+
 On core 1.6+ with the [HTTPS management portal](https://github.com/Matff4/HomelabOS/blob/master/docs/PORTAL.md), enabled plugins with a `web` declaration appear at the management root after sign-in. Proxmox VE 2.1 adds connection setup. QDevice 1.0 adds two-node witness monitoring and pairing instructions. It requires the separate QNetd service and read-only socket on the Pi. Removing QDevice leaves the witness running.
 
 ```

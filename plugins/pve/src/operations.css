@@ -1,0 +1,22 @@
+main{justify-content:flex-start;background:#1e1e2e;gap:12px;padding:14px 20px;overflow:auto}
+.light main{background:#eff1f5}
+nav{flex-wrap:wrap}
+nav strong{font-size:17px;margin-right:auto}
+button,select{min-height:42px;font-weight:600;max-width:100%;padding-inline:16px;cursor:pointer}
+#guest{max-width:min(330px,95vw)}
+#content{flex:1;display:grid;grid-template-columns:1.55fr 1fr;gap:14px;min-height:130px}
+#actions,aside,dialog{background:var(--panel);border-radius:14px;padding:16px 20px;overflow:auto;overflow-wrap:anywhere}
+#actions{display:flex;flex-direction:column;justify-content:safe center;gap:14px}
+p{margin:0;line-height:1.5}
+#details{font-size:17px;font-weight:600}
+#controls,footer{display:flex;flex-wrap:wrap;gap:10px}
+#controls button,#confirm{background:var(--accent);color:#171727}
+#controls select,#cancel{background:color-mix(in srgb,var(--text) 12%,transparent)}
+option{background:var(--panel)}
+#notice{color:var(--muted)}
+#jobs p{border-top:1px solid color-mix(in srgb,var(--text) 16%,transparent);padding-top:8px;margin-top:8px}
+dialog{color:inherit;border:1px solid var(--muted);max-width:min(540px,94vw)}
+dialog h2{margin:0 0 8px}
+dialog footer{margin-top:16px;justify-content:flex-end}
+dialog::backdrop{background:#0009}
+@media(max-width:720px){#content{display:block;min-height:unset}aside{margin-top:12px}nav strong{width:100%}}
