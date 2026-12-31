@@ -270,19 +270,50 @@ async def framebuffer(reader, writer):
     return width, height
 
 
+# Intel RFB extension, scoped to this viewer connection. Only the server
+# generates these commands. Never accept arbitrary CutText from a browser.
+KVM_EXT = b"\0KvmExtCmd\0"
+GET_CAPTURE = KVM_EXT + b"\x01"
+NATIVE_CAPTURE = KVM_EXT + b"\x02\x01"
+
+
+def request_capture(writer, command):
+    writer.write(struct.pack("!B3xI", 6, len(command)) + command)
+
+
 async def frames(ws, reader, writer, width, height):
     read = reader.readexactly
     full = True
+    requested_native = False
     while True:
         if not (0 < width <= 4096 and 0 < height <= 2160):
             raise ProtocolError("Unsupported resolution.")
         if full:
             await ws.send_json(dict(width=width, height=height))
+            if width >= 1920 and height >= 1080:
+                request_capture(writer, GET_CAPTURE)
         writer.write(struct.pack("!BBHHHH", 3, int(not full), 0, 0, width, height))
         await writer.drain()
         full = False
-        while (kind := (await read(1))[0]) == 2:  # bell
-            pass
+        while (kind := (await read(1))[0]) in (2, 3):
+            if kind == 2:  # bell
+                continue
+            length = struct.unpack("!3xI", await read(7))[0]
+            if length > 4096:
+                raise ProtocolError("Oversized RFB text response.")
+            msg = await read(length)
+            if len(msg) == len(GET_CAPTURE)+2 and msg.startswith(GET_CAPTURE) and msg[-1] in (0, 1):
+                active = bool(msg[-1])
+                await ws.send_json({"decimated": active})
+                # Some controllers acknowledge the request but still decimate.
+                # Only a state report can clear the warning. Never retry in a loop.
+                if active and not requested_native and msg[-2] in (2, 3):
+                    requested_native = True
+                    request_capture(writer, NATIVE_CAPTURE)
+                    await writer.drain()
+            elif msg == KVM_EXT + b"\x02\x00" and requested_native:
+                request_capture(writer, GET_CAPTURE)
+                await writer.drain()
         if kind != 0:
             raise ProtocolError(f"Unexpected RFB message {kind}.")
         count = struct.unpack("!xH", await read(3))[0]

@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Direct Intel AMT console</title>
 <style>
 *{box-sizing:border-box}
@@ -12,7 +13,16 @@ button:not(:disabled):hover{border-color:var(--accent)}
 .primary,[aria-pressed=true]{background:var(--accent);color:#14151e;border-color:transparent}
 #power{margin-left:auto}
 #state{margin:0 6px;font-weight:600}
-#frame{position:relative;min-height:0;flex:1;background:#08090d;overflow:auto;display:flex}
+#frame{position:relative;min-height:0;flex:1;background:#08090d;overflow:auto;display:flex;overscroll-behavior:contain;overflow-anchor:none}
+#frame.pan canvas{cursor:grab}
+#frame.pan canvas:active{cursor:grabbing}
+#frame.picking canvas{cursor:crosshair}
+#region{position:fixed;pointer-events:none;border:2px solid var(--accent);box-shadow:0 0 0 100vmax #0006;z-index:1}
+#hint{color:var(--muted)}
+#capture{font-size:12px;padding:3px 8px;min-height:28px}
+#capture.reduced{border-color:var(--accent);color:var(--accent)}
+#reading pre{font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--edge);padding:10px;border-radius:8px;user-select:all}
+#frame.picking{clip-path:inset(0)}
 canvas{display:block;flex:none;margin:auto;touch-action:none;outline-offset:-2px;outline-color:var(--accent)}
 [hidden]{display:none!important}
 #standby{margin:auto;text-align:center;color:#cdd3e9;max-width:520px;padding:18px}
@@ -33,12 +43,24 @@ dialog button{margin:4px}
 <span id="state"></span><button id="refresh" title="Check power and inventory">Refresh</button>
 <button id="input" disabled aria-pressed="false">View only</button>
 <button id="keyboard" disabled>Keyboard</button>
-<select id="scale" aria-label="Scale"><option value="fit">Fit</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select>
+<select id="scale" aria-label="Scale"><option value="fit">Fit</option><option value="text">Text</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option><option hidden value="region">Area</option></select>
+<button id="area" aria-pressed="false" disabled title="Drag a box on the overview to magnify it locally">Zoom area</button>
 <button id="full">Fullscreen</button><button id="power" disabled>Power</button>
 </header>
-<div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas></div>
+<div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas><div id="region" hidden></div></div>
 <nav id="keys" hidden></nav>
-<footer><span id="meta"></span><span id="status" role="status">Ready</span></footer>
+<footer><span id="meta"></span><span id="hint"></span><button id="capture" hidden>Text help</button><span id="status" role="status">Ready</span></footer>
+<dialog id="reading">
+<h2>Reading small console text</h2>
+<p id="quality"></p>
+<p>Choose <b>Text</b> to start at the upper left or <b>Zoom area</b> to frame a section. Drag in view-only mode to pan.</p>
+<p><b>Linux virtual console</b> · For a font up to 16 × 16, double each pixel before capture. From a readable root shell on the host, run once for tty1. This changes the console font until restored or rebooted.</p>
+<pre>setfont -C /dev/tty1 -O /run/hos-font.psf &amp;&amp; setfont -C /dev/tty1 -d /run/hos-font.psf</pre>
+<p>Restore the saved font</p>
+<pre>setfont -C /dev/tty1 /run/hos-font.psf</pre>
+<p>For BIOS and boot menus, use a display or HDMI emulator capped at 1080p.</p>
+<form method="dialog"><button>Close</button></form>
+</dialog>
 <dialog id="menu"><h2>Host power</h2><p id="target"></p><button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button><button id="close">Cancel</button></dialog>
 <dialog id="check"><h2 id="question"></h2><p id="impact"></p><button id="cancel" autofocus>Cancel</button><button id="confirm">Confirm</button></dialog>
 <script>
@@ -49,13 +71,89 @@ let connected=false,enabled=false,started=false,ticket,version=0,hostList=[],fai
 const held=new Set();
 function status(msg){$('status').textContent=msg;}
 function host(){return $('host').value;}
-function fit(){
-  const ratio=$('scale').value==='fit'?Math.min($('frame').clientWidth/canvas.width,$('frame').clientHeight/canvas.height):Number($('scale').value);
-  canvas.style.width=Math.floor(canvas.width*ratio)+'px';canvas.style.height=Math.floor(canvas.height*ratio)+'px';
-  canvas.style.imageRendering=ratio>=1?'pixelated':'auto';
+const frame=$('frame'),scale=$('scale'),box=$('region');
+$('capture').onclick=()=>$('reading').showModal();
+function capture(active){
+  $('capture').hidden=!connected;
+  $('capture').classList.toggle('reduced',active===true);
+  $('capture').textContent=active?'AMT ½ resolution · Text help':'Text help';
+  $('quality').textContent=active?'AMT is discarding every other row and column. Zoom cannot restore missing strokes.':
+    active===false?'AMT reports no capture reduction.':'Capture quality is unknown. If letters have missing strokes, the source may be downsampled.';
 }
-new ResizeObserver(fit).observe($('frame'));
-$('scale').onchange=fit;
+let picking=false,drag=null,region=null,chosen=false,zoom=1;
+function navigation(){
+  const pan=connected&&!enabled&&!picking&&scale.value!=='fit';
+  frame.classList.toggle('pan',pan);
+  frame.classList.toggle('picking',picking);
+  $('area').setAttribute('aria-pressed',String(picking));
+  $('area').textContent=picking?'Cancel zoom':'Zoom area';
+  $('hint').textContent=picking?'Drag over text to magnify · click to center':pan?'Drag to pan · Fit for overview':'';
+}
+function fit(reset=false){
+  if(!connected)return;
+  const w=frame.clientWidth,h=frame.clientHeight;
+  if(!w||!h)return;
+  const ratio=Math.min(w/canvas.width,h/canvas.height),mode=picking?'fit':scale.value;
+  const left=frame.scrollLeft/zoom,top=frame.scrollTop/zoom;
+  // Aim for an 80-column console line, with at least two device pixels per source pixel.
+  const dpr=window.devicePixelRatio||1;
+  const sharp=n=>Math.max(1,Math.floor(n*dpr))/dpr;
+  if(mode==='fit')zoom=ratio;
+  else if(mode==='text')zoom=Math.min(4,Math.max(Math.ceil(1.6*dpr)/dpr,sharp(w/664)));
+  else if(mode==='region'&&region)zoom=Math.max(ratio,Math.min(6,(w-20)/region.w,(h-20)/region.h));
+  else zoom=Number(mode)||1;
+  canvas.style.width=Math.floor(canvas.width*zoom)+'px';
+  canvas.style.height=Math.floor(canvas.height*zoom)+'px';
+  canvas.style.imageRendering=zoom>=1?'pixelated':'auto';
+  if(mode==='region'&&region&&reset){
+    frame.scrollLeft=region.x*zoom-w/2;frame.scrollTop=region.y*zoom-h/2;
+  }else{
+    frame.scrollLeft=reset?0:left*zoom;frame.scrollTop=reset?0:top*zoom;
+  }
+  navigation();
+}
+function cancelDrag(){
+  if(drag&&canvas.hasPointerCapture(drag.id))canvas.releasePointerCapture(drag.id);
+  drag=null;box.hidden=true;
+}
+new ResizeObserver(()=>fit()).observe(frame);
+scale.onchange=()=>{
+  chosen=true;picking=false;cancelDrag();fit(true);
+  if(enabled)canvas.focus({preventScroll:true});
+};
+$('area').onclick=()=>{
+  if(enabled)input(false);
+  cancelDrag();picking=!picking;fit(true);
+};
+function localPointer(e){
+  if(!connected)return;
+  e.preventDefault();
+  if(e.type==='pointerdown' && e.button===0 && !drag){
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:frame.scrollLeft,top:frame.scrollTop};
+    return;
+  }
+  if(!drag||drag.id!==e.pointerId)return;
+  if(e.type==='pointercancel'){cancelDrag();return;}
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!picking){
+    frame.scrollLeft=drag.left-dx;frame.scrollTop=drag.top-dy;
+    if(e.type==='pointerup')cancelDrag();
+    return;
+  }
+  const rect=canvas.getBoundingClientRect();
+  const x=Math.min(rect.right,Math.max(rect.left,e.clientX));
+  const y=Math.min(rect.bottom,Math.max(rect.top,e.clientY));
+  const width=Math.abs(x-drag.x),height=Math.abs(y-drag.y);
+  box.hidden=false;
+  Object.assign(box.style,{left:Math.min(drag.x,x)+'px',top:Math.min(drag.y,y)+'px',width:width+'px',height:height+'px'});
+  if(e.type!=='pointerup')return;
+  const sx=canvas.width/rect.width,sy=canvas.height/rect.height;
+  const click=width<6&&height<6;
+  region={x:((x+drag.x)/2-rect.left)*sx,y:((y+drag.y)/2-rect.top)*sy,
+    w:click?frame.clientWidth/2:Math.max(20,width*sx),h:click?frame.clientHeight/2:Math.max(20,height*sy)};
+  cancelDrag();scale.value='region';scale.onchange();
+}
 $('full').onclick=async()=>{
   try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
   catch{status('Browser blocked fullscreen.');}
@@ -89,10 +187,12 @@ function key(code,down){
 }
 function release(){for(const code of held)key(code,false);}
 function input(on){
+  if(on){cancelDrag();picking=false;fit();}
   release();enabled=on;
   $('input').setAttribute('aria-pressed',String(enabled));$('input').textContent=enabled?'Input on':'View only';
   $('keyboard').disabled=!enabled;
-  if(enabled)canvas.focus();else $('keys').hidden=true;
+  if(enabled)canvas.focus({preventScroll:true});else $('keys').hidden=true;
+  navigation();
 }
 $('input').onclick=()=>input(!enabled);
 $('keyboard').onclick=()=>{$('keys').hidden=!$('keys').hidden;};
@@ -100,7 +200,7 @@ const keys={Escape:0xff1b,Delete:0xffff,Enter:0xff0d,Tab:0xff09,Backspace:0xff08
 for(let i=1;i<=12;i++)keys['F'+i]=0xffbd+i;
 for(const name of ['Escape','Delete',...Array.from({length:12},(_,i)=>'F'+(i+1)),'Tab','ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Enter','Ctrl+Alt+Del']){
   const b=document.createElement('button');b.textContent=name.replace('Arrow','');
-  b.onclick=()=>{if(!enabled)return;canvas.focus();const codes=name==='Ctrl+Alt+Del'?[keys.Control,keys.Alt,keys.Delete]:[keys[name]];
+  b.onclick=()=>{if(!enabled)return;canvas.focus({preventScroll:true});const codes=name==='Ctrl+Alt+Del'?[keys.Control,keys.Alt,keys.Delete]:[keys[name]];
     codes.forEach(k=>key(k,true));setTimeout(()=>codes.reverse().forEach(k=>{if(held.has(k))key(k,false);}),100);};
   $('keys').append(b);
 }
@@ -113,8 +213,8 @@ canvas.onkeydown=canvas.onkeyup=e=>{
 canvas.onblur=release;
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=e=>{
-  if(!enabled)return;
-  if(e.type==='pointerdown'){canvas.focus();canvas.setPointerCapture(e.pointerId);}
+  if(!enabled)return localPointer(e);
+  if(e.type==='pointerdown'){canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);}
   const rect=canvas.getBoundingClientRect(),data=new Uint8Array(6),v=new DataView(data.buffer);
   data[0]=5;data[1]=(e.buttons&1)|((e.buttons&2)<<1)|((e.buttons&4)>>1);
   v.setUint16(2,Math.max(0,Math.min(canvas.width-1,(e.clientX-rect.left)*canvas.width/rect.width)));
@@ -122,10 +222,12 @@ canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercan
   send(data);
 };
 function closeSession(msg){
+  cancelDrag();picking=false;region=null;$('area').disabled=true;
+  if(scale.value==='region'){chosen=false;scale.value='fit';}
   input(false);connected=started=false;portalStream({stream:'close'});
   $('toggle').textContent='Connect';$('host').disabled=false;$('input').disabled=true;
   $('standby').hidden=false;canvas.hidden=true;canvas.width=1;
-  $('subtitle').textContent=msg;status('Disconnected');
+  $('subtitle').textContent=msg;status('Disconnected');navigation();capture();
 }
 $('toggle').onclick=()=>{
   if(started){closeSession('Session closed.');return;}
@@ -155,8 +257,17 @@ window.addEventListener('portal-frame',({detail})=>{
     if(detail instanceof ArrayBuffer){draw(detail);return;}
     const info=JSON.parse(detail);
     if(info.error){failure=info.error;status(failure);return;}
+    if(typeof info.decimated==='boolean'){capture(info.decimated);return;}
     connected=true;$('standby').hidden=true;canvas.hidden=false;$('input').disabled=false;
-    canvas.width=info.width;canvas.height=info.height;fit();
+    const changed=canvas.width!==info.width||canvas.height!==info.height;
+    if(changed){
+      canvas.width=info.width;canvas.height=info.height;
+      cancelDrag();picking=false;region=null;
+      if(scale.value==='region')chosen=false;
+      if(!chosen)scale.value=info.width>=1920?'text':'fit';
+      capture();
+    }
+    $('area').disabled=false;fit(changed);
     status('Connected · waiting for pixels');
   }catch{closeSession('Video format changed. Reconnect to refresh.');}
 });
