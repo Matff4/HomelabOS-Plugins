@@ -1,0 +1,83 @@
+<title>Proxmox VE connection</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--panel:#1f2130;--line:#393b4e;--muted:#a9adc3;--ink:#f2f3ff;--field:#14151e;--accent:#89b4fa;--tone:var(--accent);--warn:#ffaca7;font:15px/1.5 system-ui,sans-serif}
+.light{color-scheme:light;--panel:white;--line:#dce0ea;--muted:#636779;--ink:#242634;--field:#f4f5f9;--tone:color-mix(in srgb,var(--accent),#121426 44%);--warn:#a82645}
+body{margin:0;color:var(--ink)}
+main{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+section,aside{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,28px);background:var(--panel);min-width:0}
+h2,h3,p{margin:0 0 12px}
+h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}
+p,small,dt,li{color:var(--muted)}
+label{display:block;font-size:14px;font-weight:600;margin:15px 0}
+input,button,pre{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font:inherit}
+input{display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.55}
+:focus-visible{outline:2px solid var(--tone);outline-offset:3px}
+footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+.primary{background:var(--accent);color:#14151e;border-color:transparent;margin-left:auto}
+#message{color:var(--tone);overflow-wrap:anywhere}
+.error,#message.error{color:var(--warn)}
+pre{font:14px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+dl{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:12px 0 24px}
+dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+ol{padding-left:22px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<main>
+<section>
+<h2>Cluster connection</h2>
+<p id="message" role="status">Checking connection…</p>
+<form method="post" autocomplete="off">
+<label>Cluster label<input name="name" maxlength="64" required placeholder="Homelab"></label>
+<label>HTTPS address<input name="url" type="url" required maxlength="255" placeholder="https://pve.example.net" spellcheck="false"></label>
+<label>Token ID<input required name="token_id" maxlength="192" placeholder="user@pve!monitor" spellcheck="false"></label>
+<label>Token secret<input type="password" required name="secret" maxlength="256" placeholder="Enter to save or replace" autocomplete="new-password"></label>
+<small>The Pi verifies the certificate and tests access before saving. A failed test keeps your existing settings.</small>
+<footer><button type="button" class="error" id="remove" hidden>Forget connection</button><button class="primary" id="save" disabled>Test &amp; save</button></footer>
+</form>
+<div id="confirm" hidden><p>Remove the token and stop PVE monitoring on this Pi? Your dashboard tiles will stay in place.</p>
+<footer><button id="cancel">Cancel</button><button id="forget" class="error">Remove saved token</button></footer></div>
+</section>
+<aside>
+<h2>Read-only access</h2>
+<ol><li>In Proxmox VE, create a monitoring user and a privilege-separated API token.</li>
+<li>Grant both identities the PVEAuditor role at / with propagation, or a custom role with Sys.Audit, VM.Audit and Datastore.Audit.</li>
+<li>Use a trusted HTTPS hostname for the cluster. Direct port 8006 also requires a trusted certificate matching its address.</li></ol>
+<p>One connection supplies the cluster, node and guest panels. The saved token stays on the Pi.</p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const form=document.querySelector('form');
+const fields=form.elements;
+function confirmRemoval(show){$('confirm').hidden=!show;form.hidden=show;}
+function say(msg,error=false){$('message').textContent=msg;$('message').classList.toggle('error',error);}
+async function apply(method,body){
+    $('save').disabled=$('forget').disabled=$('remove').disabled=true;
+    const secret=fields.namedItem('secret');
+    secret.value='';
+    try{
+        const data=await portal('connection',method,body);
+        if(method==='GET'){
+            fields.namedItem('name').value=data.name||'Homelab';
+            fields.namedItem('url').value=data.url||'';
+            $('remove').hidden=!data.configured;
+            say(data.error||(data.configured?'Saved connection · Enter both token fields to replace it.':'No cluster connected.'),!!data.error);
+        }else if(method==='PUT'){
+            fields.namedItem('token_id').value='';
+            $('remove').hidden=false;
+            say('Connected · '+data.nodes+' nodes · '+data.guests+' guests');
+        }else{
+            form.reset(); $('remove').hidden=true; confirmRemoval(false);
+            say('Connection removed.');
+        }
+    }catch(e){say(e.message,true);}
+    finally{$('save').disabled=$('forget').disabled=$('remove').disabled=false;}
+}
+form.onsubmit=e=>{e.preventDefault();say('Testing access…');apply('PUT',Object.fromEntries(new FormData(form)));};
+$('remove').onclick=()=>confirmRemoval(true);
+$('cancel').onclick=()=>confirmRemoval(false);
+$('forget').onclick=()=>apply('DELETE');
+apply('GET');
+</script>

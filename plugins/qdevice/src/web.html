@@ -1,0 +1,97 @@
+<title>QDevice witness</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--panel:#1f2130;--line:#393b4e;--muted:#a9adc3;--ink:#f2f3ff;--field:#14151e;--accent:#89b4fa;--tone:var(--accent);--warn:#ffaca7;font:15px/1.5 system-ui,sans-serif}
+.light{color-scheme:light;--panel:white;--line:#dce0ea;--muted:#636779;--ink:#242634;--field:#f4f5f9;--tone:color-mix(in srgb,var(--accent),#121426 44%);--warn:#a82645}
+body{margin:0;color:var(--ink)}
+main{display:grid;grid-template-columns:1.35fr 1fr;gap:18px;align-items:start}
+section,aside{border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,28px);background:var(--panel);min-width:0}
+h2,h3,p{margin:0 0 12px}
+h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}
+p,small,dt,li{color:var(--muted)}
+label{display:block;font-size:14px;font-weight:600;margin:15px 0}
+input,button,pre{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font:inherit}
+input{display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
+button{cursor:pointer;font-weight:600}button:disabled{opacity:.55}
+:focus-visible{outline:2px solid var(--tone);outline-offset:3px}
+footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
+.primary{background:var(--accent);color:#14151e;border-color:transparent;margin-left:auto}
+#message{color:var(--tone);overflow-wrap:anywhere}
+.error,#message.error{color:var(--warn)}
+pre{font:14px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+dl{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:12px 0 24px}
+dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
+ol{padding-left:22px}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style>
+<main>
+<section>
+<h2>QNetd witness</h2>
+<p id="message" role="status">Reading the witness…</p>
+<dl>
+<dt>Listen address</dt><dd id="address">—</dd>
+<dt>TLS</dt><dd id="tls">—</dd>
+<dt>Connected clusters</dt><dd id="clusters">—</dd>
+<dt>Connected clients</dt><dd id="clients">—</dd>
+</dl>
+<h3>Monitor a two-node cluster</h3>
+<p>Enter the name from <code>pvecm status</code> and the source IP each node uses to reach this Pi. These settings label the connections below. They do not change cluster votes or restrict access.</p>
+<form method="post">
+<label>Cluster name<input name="cluster" required maxlength="63" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]*" placeholder="Exact Corosync cluster name"></label>
+<label>First node<input name="first" required placeholder="IPv4 address" inputmode="decimal"></label>
+<label>Second node<input name="second" required placeholder="IPv4 address" inputmode="decimal"></label>
+<footer><button type="button" id="refresh">Refresh</button><button class="primary" id="save">Save monitor</button></footer>
+</form>
+<p id="saved" role="status"></p>
+<dl id="peers"></dl>
+<details><summary>Live client report</summary><pre id="details">—</pre></details>
+</section>
+<aside>
+<h2>Pair with Proxmox VE</h2>
+<p>QNetd runs on this Pi. The QDevice client runs on each cluster member. Only pair a healthy, quorate two-node cluster with both members online and no existing QDevice.</p>
+<h3>1 · On both nodes</h3><pre>pvecm status
+apt install corosync-qdevice</pre>
+<h3>2 · On one node only</h3>
+<p>Verify the Pi’s SSH host key. Proxmox needs authorized root SSH access to the Pi during setup and can copy the cluster key. Review that access afterwards. Never paste SSH keys into this page.</p>
+<pre id="setup">Waiting for the witness address…</pre>
+<h3>3 · Verify quorum</h3>
+<pre>pvecm status
+corosync-qdevice-tool -s</pre>
+<p>Check for a live QDevice, three expected votes and quorum of two. A connected client alone does not confirm a vote.</p>
+<p>Keep the Pi running. Remove the QDevice from Proxmox before retiring the witness or changing membership.</p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const form=document.querySelector('form');
+let pending=false,loaded=false;
+async function update(save=false){
+    if(pending)return;
+    pending=$('save').disabled=true;
+    try{
+        const {status,watch}=await portal('witness',save?'PUT':'GET',save?Object.fromEntries(new FormData(form)):undefined);
+        if(!loaded && watch) for(const [key,val] of Object.entries(watch)) form.elements.namedItem(key).value=val;
+        loaded=true;
+        if(save)$('saved').textContent='Monitoring settings saved.';
+        $('message').textContent=!status?'Witness unavailable. Check QNetd and the status socket.':
+            status.clients?'Witness running · check cluster votes in Proxmox':'Witness running · waiting for clients';
+        $('message').classList.toggle('error',!status);
+        for(const key of ['tls','clients','clusters']) $(key).textContent=status?.[key]??'—';
+        $('address').textContent=status?status.address+':5403':'—';
+        $('setup').textContent=status?'pvecm qdevice setup '+status.address:'Waiting for the witness address…';
+        $('details').textContent=status?(status.details||'No connected clients.'):'Unavailable';
+        $('peers').replaceChildren();
+        if(watch)for(const ip of [watch.first,watch.second]){
+            const name=document.createElement('dt'), state=document.createElement('dd');
+            name.textContent=ip;
+            state.textContent=!status?'Unknown':status.peers.includes(ip)?'Connected':'Not seen in '+watch.cluster;
+            $('peers').append(name,state);
+        }
+    }catch(e){$('saved').textContent=e.message;}
+    finally{pending=$('save').disabled=false;}
+}
+form.onsubmit=e=>{e.preventDefault();update(true);};
+$('refresh').onclick=()=>update();
+update();
+setInterval(()=>{if(!document.hidden)update();},15000);
+</script>

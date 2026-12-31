@@ -1,10 +1,14 @@
 {
   "id": "vpro-kvm",
   "name": "vPro-KVM",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "requires": {
-    "core": "1.4.0"
+    "core": "1.6.0"
   },
   "backend": "main.py",
+  "web": {
+    "icon": "desktop_windows",
+    "description": "Open the Intel AMT console for remote video, keyboard and power controls."
+  },
   "components": []
 }

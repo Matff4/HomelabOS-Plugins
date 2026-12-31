@@ -1,11 +1,17 @@
 {
   "id": "pve",
   "name": "Proxmox VE",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "requires": {
-    "core": "1.5.0"
+    "core": "1.6.0"
   },
   "backend": "main.py",
+  "web": {
+    "page": "src/web.html",
+    "description": "Connect a Proxmox cluster and manage its read-only API token.",
+    "icon": "hub",
+    "routes": {"connection": ["GET", "PUT", "DELETE"]}
+  },
   "components": [
     {
       "id": "pve_cluster",

@@ -1,0 +1,15 @@
+{
+  "id": "qdevice",
+  "name": "QDevice",
+  "version": "1.0.0",
+  "requires": {"core": "1.6.0"},
+  "backend": "main.py",
+  "credentials": true,
+  "components": [],
+  "web": {
+    "page": "src/web.html",
+    "description": "Set up a two-node cluster witness and check QNetd connections.",
+    "icon": "balance",
+    "routes": {"witness": ["GET","PUT"]}
+  }
+}
