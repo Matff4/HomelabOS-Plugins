@@ -22,6 +22,8 @@ button:not(:disabled):hover{border-color:var(--accent)}
 #standby{margin:auto;text-align:center;color:#cdd3e9;max-width:520px;padding:18px}
 #standby h2{margin:8px 0}
 #standby p{color:#acb2cc;margin:4px 0}
+#blank{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(90%,490px);text-align:center;pointer-events:none;color:#cdd3e9}
+#blank small{display:block;color:#a9adc3;margin-top:6px}
 dialog{background:var(--panel);color:inherit;border-radius:16px;border:1px solid var(--edge);max-width:min(95vw,500px);padding:24px}
 dialog::backdrop{background:#0009}
 dialog h2{margin:0 0 14px}
@@ -41,9 +43,10 @@ dialog button{margin:4px}
 <button id="area" aria-pressed="false" disabled title="Drag a box on the overview to magnify it locally">Zoom area</button>
 <button id="full">Fullscreen</button><button id="power" disabled>Power</button>
 </header>
-<div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas><div id="region" hidden></div></div>
+<div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas><div id="region" hidden></div>
+<div id="blank" hidden>AMT is sending a black screen<small>If setup stays blank, check the HDMI display or emulator.</small></div></div>
 <nav id="keys" hidden></nav>
-<footer><span id="meta"></span><span id="hint"></span><span id="status" role="status">Ready</span></footer>
+<footer><span id="meta"></span><span id="post"></span><span id="hint"></span><span id="status" role="status">Ready</span></footer>
 <dialog id="menu"><h2>Host power</h2><p id="target"></p>
 <button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button>
 <button data-action="cycle">Power cycle</button>
@@ -58,7 +61,8 @@ dialog button{margin:4px}
 'use strict';
 const $=id=>document.getElementById(id);
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
-let restarting=false,retryUntil=0,retryTimer,watchdog,visible=false;
+let restarting=false,retryUntil=0,retryTimer,watchdog,blankTimer,visible=false,received=false;
+let lastRecovery=0,moveAt=0;
 let connected=false,enabled=false,started=false,ticket,version=0,hostList=[],failure='';
 const held=new Set();
 function status(msg){$('status').textContent=msg;}
@@ -139,20 +143,38 @@ $('full').onclick=async()=>{
   catch{status('Browser blocked fullscreen.');}
 };
 document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';};
+async function lastBoot(slot,stamp){
+  try{
+    const report=await portal('boot','POST',{slot});
+    if(stamp!==version||host()!==slot||!report.event)return;
+    const time=new Date(report.timestamp*1000);
+    $('post').textContent='Last POST · '+report.event+' · '+time.toISOString().slice(5,16).replace('T',' ')+' UTC';
+  }catch{} // Log access is optional and independent of video.
+}
 async function refresh(){
   const stamp=++version,slot=host();
   if(!slot)return;
   $('state').textContent='Checking…';$('meta').textContent=hostList.find(x=>x.slot===slot).ip;
+  $('state').removeAttribute('title');
   try{
     const data=await portal('status','POST',{slot});
     if(stamp!==version)return;
     $('state').textContent=data.power;
+  }catch(e){
+    if(stamp!==version)return;
+    $('state').textContent='Power unknown';$('state').title=e.message;
+    if(!started)status(e.message);
+    return;
+  }
+  await lastBoot(slot,stamp);
+  if(stamp!==version||started)return;
+  try{
     const info=await portal('inventory','POST',{slot});
     if(stamp===version)$('meta').textContent+=' · '+info.model+' · KVM '+({'2':'enabled','3':'disabled','6':'ready'}[info.kvm]||info.kvm);
-  }catch(e){if(stamp===version){$('state').textContent='Check AMT';status(e.message);}}
+  }catch{} // Inventory failure does not invalidate a successful power read.
 }
 $('refresh').onclick=refresh;
-$('host').onchange=()=>{$('title').textContent=host();refresh();};
+$('host').onchange=()=>{$('post').textContent='';$('title').textContent=host();$('subtitle').textContent='Connect to the display.';status('Ready');refresh();};
 portal('hosts').then(hosts=>{
   hostList=hosts;
   for(const h of hosts)$('host').add(new Option(h.slot,h.slot));
@@ -194,6 +216,11 @@ canvas.onblur=release;
 canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onpointercancel=e=>{
   if(!enabled)return localPointer(e);
+  if(e.type==='pointermove'){
+    const now=performance.now();
+    if(now<moveAt)return;
+    moveAt=now+33;
+  }
   if(e.type==='pointerdown'){canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);}
   const rect=canvas.getBoundingClientRect(),data=new Uint8Array(6),v=new DataView(data.buffer);
   data[0]=5;data[1]=(e.buttons&1)|((e.buttons&2)<<1)|((e.buttons&4)>>1);
@@ -205,6 +232,7 @@ function stopRetry(){
   clearTimeout(retryTimer);clearTimeout(watchdog);retryUntil=0;
 }
 function closeSession(msg){
+  clearTimeout(blankTimer);$('blank').hidden=true;
   clearTimeout(watchdog);
   cancelDrag();picking=false;region=null;$('area').disabled=true;
   if(scale.value==='region'){chosen=false;scale.value='fit';}
@@ -222,6 +250,9 @@ $('toggle').onclick=()=>{
   if(retryUntil)watchdog=setTimeout(()=>recover('Waiting for video'),14000);
 };
 function recover(reason){
+  if(!retryUntil&&connected&&Date.now()-lastRecovery>60000){
+    lastRecovery=Date.now();retryUntil=Date.now()+30000;
+  }
   closeSession(reason);
   if(!retryUntil||Date.now()>=retryUntil){stopRetry();return;}
   $('toggle').textContent='Cancel';$('host').disabled=true;
@@ -242,7 +273,10 @@ function draw(buf){
     }
     ctx.putImageData(img,x,y);
   }
-  if(visible)stopRetry();
+  // Even an all-black frame proves that a live RFB server responded.
+  // Do not tear down the session while waiting for the GPU to start.
+  received=true;stopRetry();
+  if(visible){clearTimeout(blankTimer);$('blank').hidden=true;}
   status((visible?'Live · ':'Blank frame · ')+canvas.width+' × '+canvas.height);
 }
 window.addEventListener('portal-frame',({detail})=>{
@@ -255,6 +289,13 @@ window.addEventListener('portal-frame',({detail})=>{
     if(typeof info.decimated==='boolean')return;
     connected=true;$('standby').hidden=true;canvas.hidden=false;$('input').disabled=false;
     const changed=canvas.width!==info.width||canvas.height!==info.height;
+    clearTimeout(blankTimer);received=false;
+    $('blank').hidden=true;
+    blankTimer=setTimeout(()=>{
+      if(!connected||visible||!received)return;
+      $('blank').hidden=false;
+      lastBoot(host(),version);
+    },4500);
     if(changed){
       visible=false;canvas.width=info.width;canvas.height=info.height;
       cancelDrag();picking=false;region=null;
@@ -305,7 +346,7 @@ $('confirm').onclick=async()=>{
   $('check').close();stopRetry();retryTimer=null;
   if(resume)closeSession('Power operation in progress');
   for(const id of ['host','toggle','power','refresh'])$(id).disabled=true;
-  ++version;
+  ++version;$('post').textContent='';
   status('Sending power request…');
   let accepted=false;
   try{
@@ -319,7 +360,7 @@ $('confirm').onclick=async()=>{
       if(result.accepted){accepted=true;break;}
       if(!result.running||Date.now()>deadline)throw Error('Result unknown. Check host state.');
     }
-    status('Request accepted');
+    status('Sent · awaiting host');
     $('subtitle').textContent=current.action==='off'?'Power off requested':'Waiting for host';
     if(resume&&current.action!=='off')await wait(4000);
   }catch(e){
@@ -334,7 +375,11 @@ $('confirm').onclick=async()=>{
       retryUntil=Date.now()+90000;
       $('toggle').onclick();
     }
-    setTimeout(()=>{if(host()===current.slot&&!restarting)refresh();},2000);
+    const stamp=version;
+    setTimeout(()=>{if(host()===current.slot&&!restarting&&stamp===version)refresh();},2000);
+    if(accepted&&current.action!=='off'){
+      setTimeout(()=>{if(host()===current.slot&&!restarting&&version===stamp+1)lastBoot(current.slot,version);},22000);
+    }
   }
 };
 </script>

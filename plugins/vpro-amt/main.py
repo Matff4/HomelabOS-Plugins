@@ -1,9 +1,11 @@
 """Direct Intel AMT over pinned TLS. Only operator-provisioned destinations."""
 import asyncio
+import base64
 import hashlib
 import http.client
 import re
 import secrets
+import socket
 import ssl
 import struct
 import threading
@@ -139,6 +141,32 @@ def soap(host, resource, action, body=""):
 
 def field(tree, key):
     return tree.findtext(".//{*}"+key)
+
+
+def firmware_event(host):
+    """Return one timestamped POST event, never the controller's full log."""
+    uri = AMT+"AMT_MessageLog"
+    body = f"""<p:GetRecords_INPUT xmlns:p="{uri}">
+<p:IterationIdentifier>1</p:IterationIdentifier><p:MaxReadRecords>32</p:MaxReadRecords>
+</p:GetRecords_INPUT>"""
+    tree = soap(host,"AMT_MessageLog",uri+"/GetRecords",body)
+    if field(tree,"ReturnValue") != "0":
+        return {}
+    stages = {5:"UEFI setup", 6:"USB initialization", 7:"PCI initialization",
+              9:"Video initialization", 19:"OS boot started"}
+    for item in tree.findall(".//{*}RecordArray"):
+        try:
+            data = base64.b64decode(item.text or "",validate=True)
+        except ValueError:
+            continue
+        # Intel AMT log records, newest first. Sensor 0Fh, event data byte 2.
+        if len(data)<15 or data[5:7]!=b"\x0f\x6f" or data[13]==235:
+            continue
+        kind = {0:"POST error", 1:"POST hang", 2:stages.get(data[14],"Firmware startup")}.get(data[7])
+        timestamp = int.from_bytes(data[:4],"little")
+        if kind and timestamp not in (0,0xffffffff):
+            return {"event":kind,"timestamp":timestamp}
+    return {}
 
 
 def status_of(host):
@@ -280,6 +308,11 @@ async def inventory(req:Slot):
     kvm = await request(soap, host, "CIM_KVMRedirectionSAP", get)
     return {"model":field(chassis,"Model"), "manufacturer":field(chassis,"Manufacturer"),
             "kvm":field(kvm,"EnabledState")}
+
+
+@router.post("/boot", dependencies=local)
+async def boot(req:Slot):
+    return await request(firmware_event,target(req.slot))
 
 
 @router.post("/prepare", dependencies=local)
@@ -472,6 +505,21 @@ async def controls(ws, writer):
         await writer.drain()
 
 
+def bound_stall(sock):
+    # A quiet, static setup screen is normal. Bound only dead TCP peers
+    # and unacknowledged writes, not the time between framebuffer updates.
+    for level,name,value in ((socket.SOL_SOCKET,"SO_KEEPALIVE",1),
+                             (socket.IPPROTO_TCP,"TCP_KEEPIDLE",12),
+                             (socket.IPPROTO_TCP,"TCP_KEEPINTVL",4),
+                             (socket.IPPROTO_TCP,"TCP_KEEPCNT",3),
+                             (socket.IPPROTO_TCP,"TCP_USER_TIMEOUT",18000)):
+        if hasattr(socket,name):
+            try:
+                sock.setsockopt(level,getattr(socket,name),value)
+            except OSError:
+                pass
+
+
 @router.websocket("/screen/{slot}")
 async def screen(ws: WebSocket, slot: str):
     await ws.accept()
@@ -488,13 +536,18 @@ async def screen(ws: WebSocket, slot: str):
     connections.add(task)
     writer = None
     tasks = set()
+    stage = "TLS connection"
     try:
         host = target(slot)
         async with asyncio.timeout(30):
             reader, writer = await asyncio.open_connection(host["ip"], 16995, ssl=tls())
             verify(writer.get_extra_info("ssl_object"), host)
+            bound_stall(writer.get_extra_info("socket"))
+            stage = "KVM redirection"
             await redirect(reader, writer, host)
+            stage = "video handshake"
             size = await framebuffer(reader, writer)
+        stage = "video stream"
         tasks = {asyncio.create_task(frames(ws,reader,writer,*size)),
                  asyncio.create_task(controls(ws,writer))}
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -504,8 +557,12 @@ async def screen(ws: WebSocket, slot: str):
         pass
     except ProtocolError as e:
         await ws.send_json({"error":str(e)})
-    except (OSError, EOFError, ValueError, HTTPException, KeyError):
-        await ws.send_json({"error":"Video unavailable. Check the AMT listener, TLS port 16995 and host power."})
+    except TimeoutError:
+        await ws.send_json({"error":f"AMT {stage} timed out."})
+    except (OSError, EOFError):
+        await ws.send_json({"error":f"Connection lost during AMT {stage}."})
+    except (ValueError, HTTPException, KeyError):
+        await ws.send_json({"error":"Check the selected AMT host configuration."})
     finally:
         for t in tasks:
             t.cancel()
