@@ -1,5 +1,5 @@
 {
-  "id":"vpro-amt", "name":"vPro AMT", "version":"0.3.3",
+  "id":"vpro-amt", "name":"vPro AMT", "version":"0.3.4",
   "requires":{"core":"1.7.0"}, "backend":"main.py", "credentials":true, "components":[],
   "web":{"page":"src/web.html","icon":"desktop_windows",
     "description":"Direct Intel AMT video, keyboard, mouse and host power. No MeshCentral connection.",

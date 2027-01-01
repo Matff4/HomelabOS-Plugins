@@ -14,6 +14,10 @@ button:not(:disabled):hover{border-color:var(--accent)}
 #power{margin-left:auto}
 #state{margin:0 6px;font-weight:600}
 #frame{position:relative;min-height:0;flex:1;background:#08090d;overflow:auto;display:flex;overscroll-behavior:contain;overflow-anchor:none}
+[hidden]{display:none!important}
+/* Auto margins center each axis only while it fits, keeping zoomed edges reachable. */
+canvas{display:block;flex:none;margin:auto;touch-action:none;outline-offset:-2px;outline-color:var(--accent)}
+#frame.picking{clip-path:inset(0)}
 #frame.pan canvas{cursor:grab}
 #frame.pan canvas:active{cursor:grabbing}
 #frame.picking canvas{cursor:crosshair}
