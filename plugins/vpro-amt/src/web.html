@@ -63,8 +63,11 @@ dialog button{margin:4px}
 </dialog>
 <dialog id="menu"><h2>Host power</h2><p id="target"></p>
 <button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button>
+<button data-action="cycle">Power cycle</button>
 <h3>One-time firmware setup</h3>
 <button data-action="on_uefi">Power on to UEFI</button><button data-action="reset_uefi">Hard reset to UEFI</button>
+<button data-action="cycle_uefi">Power cycle to UEFI</button>
+<p id="availability"></p>
 <p>For a running cluster, migrate guests and shut down the node first.</p>
 <button id="close">Cancel</button></dialog>
 <dialog id="check"><h2 id="question"></h2><p id="impact"></p><button id="cancel" autofocus>Cancel</button><button id="confirm">Confirm</button></dialog>
@@ -277,7 +280,24 @@ window.addEventListener('portal-frame',({detail})=>{
     status('Connected · waiting for pixels');
   }catch{closeSession('Video format changed. Reconnect to refresh.');}
 });
-$('power').onclick=()=>{$('target').textContent=host();$('menu').showModal();};
+$('power').onclick=async()=>{
+  const slot=host();
+  $('target').textContent=slot;
+  const actions=document.querySelectorAll('[data-action]');
+  for(const btn of actions)btn.disabled=true;
+  $('availability').textContent='Checking available actions…';
+  $('menu').showModal();
+  try{
+    const data=await portal('status','POST',{slot});
+    if(slot!==host())return;
+    for(const btn of actions){
+      const code={on:'2',off:'8',cycle:'5',reset:'10'}[btn.dataset.action.split('_')[0]];
+      btn.disabled=!!data.available?.length&&!data.available.includes(code);
+    }
+    $('availability').textContent=(started?'Disconnect video and reopen Power if an action fails or is dimmed. ':'Unavailable actions are dimmed. ')+
+      'Power cycle turns only this host off and back on via AMT.';
+  }catch(e){$('availability').textContent=e.message;}
+};
 $('close').onclick=()=>$('menu').close();
 $('cancel').onclick=()=>$('check').close();
 for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=async()=>{

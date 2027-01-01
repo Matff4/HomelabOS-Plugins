@@ -23,7 +23,7 @@ local = [Depends(console)]
 CIM = "http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/"
 WS = "http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"
 ADDR = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
-POWER = {"on": 2, "off": 8, "reset": 10}
+POWER = {"on": 2, "off": 8, "reset": 10, "cycle": 5}
 AMT = "http://intel.com/wbem/wscim/1/amt-schema/1/"
 TRANSFER = "http://schemas.xmlsoap.org/ws/2004/09/transfer/"
 power_lock = threading.Lock()
@@ -121,7 +121,16 @@ def soap(host, resource, action, body=""):
                 headers["Authorization"] = authorization(host, res.getheader("WWW-Authenticate", ""))
                 continue
             if res.status != 200:
-                raise ProtocolError(f"AMT HTTP {res.status}. Check credentials and WS-Man access.")
+                operation = action.rsplit("/", 1)[-1]
+                detail = "Check credentials and WS-Man access." if res.status in (401,403) else "Firmware rejected the request."
+                try:
+                    fault = ET.fromstring(raw)
+                    reason = field(fault, "Text") or ""
+                    if reason and len(reason)<=160 and re.fullmatch(r"[\w .,():/-]+",reason):
+                        detail = reason
+                except ET.ParseError:
+                    pass
+                raise ProtocolError(f"{resource} {operation} HTTP {res.status}. {detail}")
             return ET.fromstring(raw)
     finally:
         conn.close()
@@ -137,14 +146,12 @@ def status_of(host):
     code = field(tree, "PowerState")
     if not code:
         raise ProtocolError("Power state missing from AMT reply.")
-    return {"state": code, "power": {"2":"On", "3":"Standby", "4":"Sleep", "7":"Hibernate",
+    available = [e.text for e in tree.findall(".//{*}AvailableRequestedPowerStates")]
+    return {"state": code, "available": available, "power": {"2":"On", "3":"Standby", "4":"Sleep", "7":"Hibernate",
             "8":"Soft off", "9":"Power cycle", "10":"Reset"}.get(code, "State "+code)}
 
 
-def setup_boot(host, action):
-    expected = "8" if action == "on" else "2"
-    if status_of(host)["state"] != expected:
-        raise ProtocolError("Host power state changed or is unsuitable. Refresh first.")
+def setup_boot(host):
     caps = soap(host, "AMT_BootCapabilities", TRANSFER+"Get")
     if field(caps, "BIOSSetup") != "true":
         raise ProtocolError("AMT does not advertise firmware setup.")
@@ -152,18 +159,24 @@ def setup_boot(host, action):
     current = soap(host, resource, TRANSFER+"Get")
     if field(current, "OptionsCleared") != "true":
         raise ProtocolError("Existing AMT boot options have not been cleared.")
-    # Send only the required fields. Do not copy passwords or optional overrides.
+    # AMT 16.1 rejects a partial representation with SchemaValidationError.
+    # Preserve the controller's schema/order and only change BIOSSetup.
     flags = """BIOSPause BIOSSetup BootMediaIndex ConfigurationDataReset ElementName
         FirmwareVerbosity ForcedProgressEvents IDERBootDevice InstanceID LockKeyboard
         LockPowerButton LockResetButton LockSleepButton ReflashBIOS UseIDER UseSOL
         UseSafeMode UserPasswordBypass""".split()
-    tag = "{"+AMT+resource+"}"
-    data = ET.Element(tag+resource)
+    data = current.find(".//{"+AMT+resource+"}"+resource)
+    if data is None or field(data,"RSEPassword"):
+        raise ProtocolError("Cannot safely preserve firmware boot settings.")
     for name in flags:
-        value = field(current, name)
+        value = field(data, name)
         if not value or (name not in ("ElementName","InstanceID") and value not in ("false","0")):
             raise ProtocolError("Unexpected AMT boot setting: "+name)
-        ET.SubElement(data,tag+name).text = "true" if name == "BIOSSetup" else value
+    for name in ("SecureErase","PlatformErase","ForceWinREBoot","ForceUEFIHTTPSBoot",
+                 "ForceUEFILocalPBABoot","UefiBootNumberOfParams"):
+        if field(data,name) not in (None,"false","0"):
+            raise ProtocolError("Conflicting AMT boot setting: "+name)
+    data.find("{*}BIOSSetup").text = "true"
     soap(host, resource, TRANSFER+"Put", ET.tostring(data,encoding="unicode"))
     if field(soap(host,resource,TRANSFER+"Get"),"BIOSSetup") != "true":
         raise ProtocolError("AMT did not retain the setup flag. No power command sent.")
@@ -183,9 +196,15 @@ def power(host, action):
     if not power_lock.acquire(blocking=False):
         raise ProtocolError("A power action is in progress.")
     try:
-        if action.endswith("_uefi"):
-            action = action.removesuffix("_uefi")
-            setup_boot(host,action)
+        uefi = action.endswith("_uefi")
+        action = action.removesuffix("_uefi")
+        state = status_of(host)
+        if (uefi or action in ("cycle","reset")) and state["state"] != ("8" if action == "on" else "2"):
+            raise ProtocolError("Host power state changed or is unsuitable. Refresh first.")
+        if state.get("available") and str(POWER[action]) not in state["available"]:
+            raise ProtocolError(f"AMT does not currently offer {action}. Refresh after the host settles.")
+        if uefi:
+            setup_boot(host)
         return send_power(host,action)
     finally:
         power_lock.release()
@@ -201,7 +220,8 @@ def send_power(host, action):
 </p:ManagedElement></p:RequestPowerStateChange_INPUT>"""
     result = field(soap(host, "CIM_PowerManagementService", uri+"/RequestPowerStateChange", body), "ReturnValue")
     if result not in ("0", "4096"):
-        raise ProtocolError("Firmware returned power code "+str(result))
+        detail = "AMT rejected this transition." if result == "2" else "Check host status."
+        raise ProtocolError(f"AMT {action} (state {POWER[action]}) returned {result}. {detail}")
     return {"accepted": True}
 
 
@@ -219,7 +239,7 @@ class Slot(BaseModel):
 
 
 class Action(Slot):
-    action: Literal["on","off","reset","on_uefi","reset_uefi"]
+    action: Literal["on","off","reset","cycle","on_uefi","reset_uefi","cycle_uefi"]
 
 
 class Ticket(BaseModel):
