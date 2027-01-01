@@ -30,6 +30,7 @@ power_lock = threading.Lock()
 pending = {}
 connections = set()
 busy = set()
+operations = {}
 
 
 def setup(services):
@@ -170,6 +171,9 @@ def setup_boot(host):
         raise ProtocolError("Cannot safely preserve firmware boot settings.")
     for name in flags:
         value = field(data, name)
+        # A previous setup request can leave this bit set after OptionsCleared.
+        if name == "BIOSSetup" and value in ("true", "1"):
+            continue
         if not value or (name not in ("ElementName","InstanceID") and value not in ("false","0")):
             raise ProtocolError("Unexpected AMT boot setting: "+name)
     for name in ("SecureErase","PlatformErase","ForceWinREBoot","ForceUEFIHTTPSBoot",
@@ -177,9 +181,7 @@ def setup_boot(host):
         if field(data,name) not in (None,"false","0"):
             raise ProtocolError("Conflicting AMT boot setting: "+name)
     data.find("{*}BIOSSetup").text = "true"
-    soap(host, resource, TRANSFER+"Put", ET.tostring(data,encoding="unicode"))
-    if field(soap(host,resource,TRANSFER+"Get"),"BIOSSetup") != "true":
-        raise ProtocolError("AMT did not retain the setup flag. No power command sent.")
+    # Intel AMT_BootSettingData.Put only applies after IsNextSingleUse.
     uri = CIM+"CIM_BootService"
     body = f"""<p:SetBootConfigRole_INPUT xmlns:p="{uri}">
 <p:BootConfigSetting><a:Address>{ADDR}</a:Address><a:ReferenceParameters>
@@ -190,6 +192,10 @@ def setup_boot(host):
     result = soap(host,"CIM_BootService",uri+"/SetBootConfigRole",body)
     if field(result,"ReturnValue") != "0":
         raise ProtocolError("AMT rejected the one-time boot role. Check boot flags before retrying.")
+    soap(host, resource, TRANSFER+"Put", ET.tostring(data,encoding="unicode"))
+    staged = soap(host,resource,TRANSFER+"Get")
+    if field(staged,"BIOSSetup") != "true" or field(staged,"OptionsCleared") != "false":
+        raise ProtocolError("AMT did not arm firmware setup. No power command sent.")
 
 
 def power(host, action):
@@ -244,6 +250,11 @@ class Action(Slot):
 
 class Ticket(BaseModel):
     ticket: str
+    background: bool = False
+
+
+class StatusRequest(Slot):
+    job: str | None = None
 
 
 @router.get("/hosts", dependencies=local)
@@ -252,7 +263,12 @@ async def hosts():
 
 
 @router.post("/status", dependencies=local)
-async def state(req:Slot):
+async def state(req:StatusRequest):
+    if req.job is not None:
+        entry = operations.get(req.slot)
+        if not entry or req.job != entry[0]:
+            raise HTTPException(409,"Unknown power request. Check host state.")
+        return entry[1].result() if entry[1].done() else {"running": True}
     return await request(status_of,target(req.slot))
 
 
@@ -274,12 +290,42 @@ async def prepare(req:Action):
     return {"ticket":ticket}
 
 
+def running(slot):
+    return slot in operations and not operations[slot][1].done()
+
+
+async def perform(slot, host, action):
+    # The browser closes its own video first. Never evict another viewer.
+    for _ in range(25):
+        if slot not in busy:
+            break
+        await asyncio.sleep(.2)
+    if slot in busy:
+        return {"error":"Close the active video session first."}
+    try:
+        return await request(power,host,action)
+    except HTTPException as exc:
+        return {"error":exc.detail}
+    except Exception:
+        return {"error":"Power result unknown. Check host state."}
+
+
 @router.post("/power", dependencies=local)
 async def submit(req:Ticket):
     for slot,(ticket,action,expires) in list(pending.items()):
         if ticket==req.ticket and expires>time.monotonic():
             del pending[slot]
-            return await request(power,target(slot),action)
+            if running(slot):
+                raise HTTPException(409,"Power operation already in progress.")
+            job = secrets.token_hex(16)
+            task = asyncio.create_task(perform(slot,target(slot),action))
+            operations[slot] = (job,task)
+            if req.background:
+                return {"job":job}
+            result = await asyncio.shield(task)
+            if "error" in result:
+                raise HTTPException(409,result["error"])
+            return result
     raise HTTPException(409,"Confirmation expired.")
 
 
@@ -429,6 +475,10 @@ async def controls(ws, writer):
 @router.websocket("/screen/{slot}")
 async def screen(ws: WebSocket, slot: str):
     await ws.accept()
+    if running(slot):
+        await ws.send_json({"error":"Power operation in progress."})
+        await ws.close()
+        return
     if slot in busy:
         await ws.send_json({"error":"A session is already open for this host."})
         await ws.close()
