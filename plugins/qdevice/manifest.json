@@ -1,7 +1,7 @@
 {
   "id": "qdevice",
   "name": "QDevice",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "requires": {"core": "1.6.0"},
   "backend": "main.py",
   "credentials": true,

@@ -22,7 +22,11 @@ pre{font:14px/1.6 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anyw
 dl{display:grid;grid-template-columns:auto 1fr;gap:12px;margin:12px 0 24px}
 dd{margin:0;text-align:right;font-weight:600;overflow-wrap:anywhere}
 aside p{overflow-wrap:anywhere}
-aside h3{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+aside details details{border-top:1px solid var(--line);padding-top:14px}
+aside details details>summary{font-size:16px;font-weight:650;line-height:1.45}
+aside details details[open]>summary{color:var(--tone)}
+aside code{overflow-wrap:anywhere}
+aside summary:focus-visible{outline:2px solid var(--tone)}
 summary{cursor:pointer;margin-bottom:12px}
 strong{color:var(--ink)}
 @media(max-width:760px){main{grid-template-columns:1fr}}
@@ -52,38 +56,72 @@ strong{color:var(--ink)}
 <aside>
 <h2>Pair with Proxmox VE</h2>
 <details><summary style="cursor:pointer;color:var(--tone);font-weight:650">Configuration Instructions</summary>
-<p>The Pi runs QNetd, the witness. Each Proxmox node runs a QDevice client. Pair the cluster once. If it already has a QDevice, skip to step 5 to check it.</p>
+<p>Open a root shell on each Proxmox node and keep a trusted shell open on the Pi. Use the <strong>first node</strong> for setup. If you already have a QDevice, only use step 7 to check it.</p>
+<p>The Pi runs QNetd. The two Proxmox nodes run QDevice clients. Only the first node needs temporary SSH access to the Pi. You can leave the Pi’s root password disabled.</p>
 
-<h3>1 · Check both Proxmox nodes</h3>
-<p>Run these commands as root on each node.</p>
+<details name="steps" open><summary>1 · Both nodes — check the cluster</summary>
+<p>Run the following as root on each node.</p>
 <pre>pvecm status
 pvecm nodes
 ip route get <span id="route">PI_IP</span></pre>
-<p>Continue only if the cluster has exactly two configured members, both are online, and <code>pvecm status</code> shows <strong>Quorate: Yes</strong> and <strong>Expected votes: 2</strong>. Check <code>/etc/pve/corosync.conf</code> for offline members and any existing QDevice.</p>
-<p>In <strong>Monitor a two-node cluster</strong>, enter the cluster <strong>Name</strong> from <code>pvecm status</code>. For each node, copy the IPv4 address after <code>src</code> in its route output. For example, <code>dev vmbr0 src 192.0.2.10</code> means enter <code>192.0.2.10</code>. Select <strong>Save monitor</strong>.</p>
+<p>Check for <strong>Quorate: Yes</strong>, <strong>Expected votes: 2</strong> and two online members. Check <code>/etc/pve/corosync.conf</code> as well. Stop if a third member is configured, even if it is offline, or if you already have a QDevice.</p>
+<p>In <strong>Monitor a two-node cluster</strong>, enter the cluster <strong>Name</strong> from <code>pvecm status</code>. For each node, use the IPv4 address after <code>src</code>. For example, <code>dev vmbr0 src 192.0.2.10</code> means enter <code>192.0.2.10</code>.</p>
+<p>Choose which node will pair the cluster. Enter its address first, then the other node’s address. Select <strong>Save monitor</strong> to fill in the commands below.</p>
+</details>
 
-<h3>2 · Install the client on both nodes</h3>
-<p>Check that the witness is running and requires TLS and client certificates. Both nodes need access to TCP port 5403 on the Pi.</p>
+<details name="steps"><summary>2 · Both nodes — install the client</summary>
+<p>Check the witness panel for required TLS and client certificates. Both nodes must be able to reach TCP port 5403 on the Pi. The first node also needs TCP port 22.</p>
 <pre>apt update
 apt install corosync-qdevice</pre>
+</details>
 
-<h3>3 · Prepare SSH access on the Pi</h3>
-<p>Choose one Proxmox node for setup. It needs root SSH access to the Pi on TCP port 22. In a trusted Pi shell, check the Pi’s host key fingerprint.</p>
-<pre>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</pre>
-<p>If the setup node lacks access, add its root SSH <strong>public</strong> key to <code>/root/.ssh/authorized_keys</code> on the Pi. Keep the private key on the node.</p>
+<details name="steps"><summary>3 · First node — copy its public key</summary>
+<p>On the first Proxmox node (<strong class="firstIP"></strong>), run both commands as root.</p>
+<pre>ssh-keygen -lf /root/.ssh/id_rsa.pub
+cat /root/.ssh/id_rsa.pub</pre>
+<p>Keep the SHA256 fingerprint visible. Copy the entire line beginning with <code>ssh-rsa</code>, even if it wraps. Only copy the <strong>.pub</strong> line. The file <code>id_rsa</code> is private and stays on Proxmox.</p>
+<p>If the public file is missing, stop and check the node’s root SSH key pair before continuing. Do not overwrite an existing Proxmox key.</p>
+</details>
 
-<h3>4 · Pair from the setup node only</h3>
-<p>As root on the chosen node, test SSH. If prompted, compare the fingerprint with step 3. Stop if it differs.</p>
+<details name="steps"><summary>4 · Pi — allow the first node for 30 minutes</summary>
+<p>Use your existing Pi console or SSH session. If the prompt is not already root, run <code>sudo -i</code>. Keep this shell open. Run the following in Bash and note the Pi’s host fingerprint for step 5.</p>
+<pre>hostname
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</pre>
+<p>Run this line first. When the prompt appears, switch to the first node, copy the public line from step 3, then paste it into this Pi shell and press Enter.</p>
+<pre id="readkey">read -r -p 'Paste the PVE public key: ' type key comment &amp;&amp; printf '%s %s\n' "$type" "$key" | ssh-keygen -lf -</pre>
+<p>Compare the result with the <strong>first node’s fingerprint in step 3</strong>. If they match, run this block in the same Pi shell. It appends a temporary entry and preserves existing keys.</p>
+<pre id="grant">Save the first node’s source address in step 1.</pre>
+<p>This allows root commands from <strong class="firstIP"></strong> for 30 minutes. Use it only with a trusted setup node. Wait for <strong>Access added</strong>. The Pi checks the expiry at each new login. No SSH restart is needed.</p>
+</details>
+
+<details name="steps"><summary>5 · First node — test SSH without a password</summary>
+<p>Back on the first Proxmox node, run this as root. If SSH asks whether to trust the Pi, compare the fingerprint with the <strong>Pi’s host fingerprint from step 4</strong>. Accept only a match.</p>
 <pre id="ssh">Waiting for the Pi address…</pre>
-<p>After SSH succeeds, run this command once. It configures both nodes and may copy the cluster’s SSH key to the Pi.</p>
-<pre id="setup">Waiting for the Pi address…</pre>
-<p>Review the Pi’s authorized keys afterwards and remove any temporary access you granted for setup.</p>
+<p>Check that the result matches the Pi’s hostname. Then test the default key selection that Proxmox will use.</p>
+<pre id="batch">Waiting for the Pi address…</pre>
+<p>Both commands must print the Pi’s hostname. If you see <code>Permission denied</code>, check the first node’s <code>src</code> address, the key fingerprint and the 30-minute window. A password prompt means you should cancel with Ctrl+C and check key access.</p>
+</details>
 
-<h3>5 · Verify both nodes</h3>
+<details name="steps"><summary>6 · First node — pair the cluster once</summary>
+<p>Only proceed if both nodes are online, the cluster is quorate and both SSH tests passed. This command changes cluster voting and configures both nodes.</p>
+<pre id="setup">Waiting for the witness address…</pre>
+<p>Proxmox may copy an SSH key to the Pi during setup. If setup fails, check <code>pvecm status</code> before retrying. Do not force a second pairing.</p>
+</details>
+
+<details name="steps"><summary>7 · Both nodes — verify the vote</summary>
 <pre>pvecm status
 corosync-qdevice-tool -s</pre>
-<p>With both members healthy, expect a connected QDevice, three total votes, three expected votes and a quorum of two. Use <strong>Refresh</strong> here to check that both nodes show <strong>Connected</strong>. This page shows connections. Proxmox reports the votes.</p>
+<p>With both members healthy, expect a connected QDevice, three total votes, three expected votes and a quorum of two. Use <strong>Refresh</strong> here to check that both nodes show <strong>Connected</strong>. Proxmox reports the votes.</p>
 <p>If a node is missing here, compare the <strong>Live client report</strong> with the saved name and addresses. Remove the QDevice in Proxmox before retiring the Pi or changing cluster membership.</p>
+</details>
+
+<details name="steps"><summary>8 · Pi — remove temporary access</summary>
+<p>After setup, keep your original Pi shell open. Check the authorized keys even if pairing failed.</p>
+<pre>ssh-keygen -lf /root/.ssh/authorized_keys
+nano /root/.ssh/authorized_keys</pre>
+<p>Remove the line ending in <code>hos-qdevice-setup</code>. If Proxmox also added an unrestricted copy of that same key, remove the new copy too. Preserve every pre-existing entry. Save with Ctrl+O, Enter and exit with Ctrl+X.</p>
+<p>Check your usual Pi login in another window before closing your original shell. QNetd uses certificates during normal operation.</p>
+</details>
 </details>
 </aside>
 </main>
@@ -91,6 +129,33 @@ corosync-qdevice-tool -s</pre>
 const $=id=>document.getElementById(id);
 const form=document.querySelector('form');
 let pending=false,loaded=false;
+const grantTemplate=String.raw`if [[ $type == ssh-rsa && $key =~ ^[A-Za-z0-9+/]+=*$ ]] &&
+  printf 'ssh-rsa %s\n' "$key" | ssh-keygen -lf - &&
+  until_utc=$(date -u -d '+30 minutes' +%Y%m%d%H%M%SZ) &&
+  [[ $EUID == 0 ]] &&
+  { [[ -d /root/.ssh ]] || mkdir -m 700 /root/.ssh; }
+then
+  (umask 077
+    printf '\nrestrict,from="FIRST_IP",expiry-time="%s" ssh-rsa %s hos-qdevice-setup\n' "$until_utc" "$key" >> /root/.ssh/authorized_keys) &&
+  chmod 600 /root/.ssh/authorized_keys &&
+  echo "Access added until $until_utc"
+else
+  echo 'No access added. Check the public key and Pi root shell.'
+fi`;
+function showCommands(status,watch){
+    const address=status?.address;
+    const source=watch?.first;
+    const first=typeof source==='string' && source.split('.').length===4 &&
+        source.split('.').every(part=>/^(0|[1-9][0-9]?[0-9]?)$/.test(part)&&Number(part)<=255) ? source : '';
+    for(const el of document.querySelectorAll('.firstIP'))el.textContent=first||'first node from step 1';
+    const grant=first?grantTemplate.replace('FIRST_IP',first):'Save the first node’s source address in step 1.';
+    if($('grant').textContent!==grant)$('grant').textContent=grant;
+    const wait='Waiting for the Pi address…';
+    $('route').textContent=address||'PI_IP';
+    $('ssh').textContent=address?'ssh -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i /root/.ssh/id_rsa -o HostKeyAlgorithms=ssh-ed25519 root@'+address+' hostname':wait;
+    $('batch').textContent=address?'ssh -o BatchMode=yes root@'+address+' hostname':wait;
+    $('setup').textContent=address?'pvecm qdevice setup '+address:wait;
+}
 async function update(save=false){
     if(pending)return;
     pending=$('save').disabled=true;
@@ -104,9 +169,7 @@ async function update(save=false){
         $('message').classList.toggle('error',!status);
         for(const key of ['tls','clients','clusters']) $(key).textContent=status?.[key]??'—';
         $('address').textContent=status?status.address+':5403':'—';
-        $('setup').textContent=status?'pvecm qdevice setup '+status.address:'Waiting for the witness address…';
-        $('route').textContent=status?.address||'PI_IP';
-        $('ssh').textContent=status?'ssh -o HostKeyAlgorithms=ssh-ed25519 root@'+status.address+' hostname':'Waiting for the Pi address…';
+        showCommands(status,watch);
         $('details').textContent=status?(status.details||'No connected clients.'):'Unavailable';
         $('peers').replaceChildren();
         if(watch)for(const ip of [watch.first,watch.second]){
