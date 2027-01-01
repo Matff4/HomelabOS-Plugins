@@ -1,7 +1,7 @@
 {
-  "id":"vpro-amt", "name":"vPro AMT", "version":"0.3.4",
+  "id":"vpro-amt", "name":"vPro AMT", "version":"0.4.0",
   "requires":{"core":"1.7.0"}, "backend":"main.py", "credentials":true, "components":[],
   "web":{"page":"src/web.html","icon":"desktop_windows",
-    "description":"Direct Intel AMT video, keyboard, mouse and host power. No MeshCentral connection.",
+    "description":"Direct Intel AMT video, input, host power and a shared ISO library on the Pi.",
     "routes":{"hosts":["GET"],"status":["POST"],"inventory":["POST"],"boot":["POST"],"prepare":["POST"],"power":["POST"]}}
 }

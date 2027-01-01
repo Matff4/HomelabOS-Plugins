@@ -11,7 +11,18 @@ button,select{cursor:pointer;background:var(--panel);color:inherit;border:1px so
 button:disabled,select:disabled{opacity:.5;cursor:default}
 button:not(:disabled):hover{border-color:var(--accent)}
 .primary,[aria-pressed=true]{background:var(--accent);color:#14151e;border-color:transparent}
-#power{margin-left:auto}
+#media{margin-left:auto}
+#library{width:min(94vw,560px);max-width:94vw;overflow-wrap:anywhere}
+#library section{border-top:1px solid var(--edge);margin-top:16px;padding-top:14px}
+#library h3{margin:0 0 8px}
+#library select,#library input{max-width:100%}
+#library select{width:100%;margin-bottom:8px}
+#library small,#library p{color:var(--muted)}
+#library small{display:block;margin:6px 0}
+#library button{margin:6px 6px 0 0}
+#library #mediaClose{float:right;margin:0}
+#library #mediaNote{color:var(--text);margin-bottom:0}
+#mediaSummary{overflow-wrap:anywhere;max-width:45vw}
 #state{margin:0 6px;font-weight:600}
 #frame{position:relative;min-height:0;flex:1;background:#08090d;overflow:auto;display:flex;overscroll-behavior:contain;overflow-anchor:none}
 [hidden]{display:none!important}
@@ -45,12 +56,32 @@ dialog button{margin:4px}
 <button id="keyboard" disabled>Keyboard</button>
 <select id="scale" aria-label="Scale"><option value="fit">Fit</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option><option value="4">400%</option><option hidden value="region">Area</option></select>
 <button id="area" aria-pressed="false" disabled title="Drag a box on the overview to magnify it locally">Zoom area</button>
-<button id="full">Fullscreen</button><button id="power" disabled>Power</button>
+<button id="full">Fullscreen</button><button id="media" disabled>ISO library</button><button id="power" disabled>Power</button>
 </header>
 <div id="frame"><div id="standby"><h2 id="title">Intel AMT</h2><p id="subtitle">Select a host, then connect to its display.</p></div><canvas tabindex="0" hidden aria-label="Remote display"></canvas><div id="region" hidden></div>
 <div id="blank" hidden>AMT is sending a black screen<small>If setup stays blank, check the HDMI display or emulator.</small></div></div>
 <nav id="keys" hidden></nav>
-<footer><span id="meta"></span><span id="post"></span><span id="hint"></span><span id="status" role="status">Ready</span></footer>
+<footer><span id="meta"></span><span id="post"></span><span id="mediaSummary" hidden></span><span id="hint"></span><span id="status" role="status">Ready</span></footer>
+<dialog id="library" aria-labelledby="libraryTitle">
+<button id="mediaClose" autofocus>Close</button><h2 id="libraryTitle">ISO library</h2>
+<strong id="driveHost"></strong>
+<p id="driveStatus" role="status"></p>
+<div id="mounted" hidden>
+<button id="extend">Extend to 48 hours</button><button id="detach">Detach</button>
+<small>Extend sets the expiry to 48 hours from now.</small>
+</div>
+<section><h3>Shared images</h3>
+<select id="images" aria-label="ISO image"></select>
+<div id="duration"><label><input id="long" type="checkbox"> Attach for 48 hours instead of 8</label>
+<small>The Pi keeps the virtual DVD connected after sign-out. Select it in the host’s boot menu on the next boot. Attaching leaves power and boot order unchanged.</small></div>
+<button id="attach" class="primary">Attach for 8 hours</button><button id="removeImage">Delete image</button>
+<small id="space"></small></section>
+<section><h3>Upload to the Pi</h3>
+<input type="file" id="file" accept=".iso" aria-label="Choose ISO file"><button id="upload">Upload</button>
+<small>ISO 9660, under 2 GiB. Keep this page open until upload finishes.</small></section>
+<div id="prompt" hidden><p id="promptText"></p><button id="no">Cancel</button><button id="yes">Confirm</button></div>
+<p id="mediaNote" role="status"></p>
+</dialog>
 <dialog id="menu"><h2>Host power</h2><p id="target"></p>
 <button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button>
 <button data-action="cycle">Power cycle</button>
@@ -69,6 +100,90 @@ let restarting=false,retryUntil=0,retryTimer,watchdog,blankTimer,visible=false,r
 let lastRecovery=0,moveAt=0;
 let connected=false,enabled=false,started=false,ticket,version=0,hostList=[],failure='';
 const held=new Set();
+let library=null,mediaBusy=false,librarySeq=0,decision=null;
+const selectedDisc=()=>library?.mounts?.[host()];
+const gib=n=>(n/2**30).toFixed(2)+' GiB';
+function renderLibrary(){
+  const disc=selectedDisc(),available=!!library&&!mediaBusy&&!decision;
+  const summary=disc?disc.name+' · '+disc.state+' · expires '+new Date(disc.expires).toLocaleString():'';
+  const fault=library?.errors?.[host()];
+  $('mediaSummary').textContent=summary||fault||'';
+  $('mediaSummary').hidden=!summary&&!fault;
+  $('driveHost').textContent=host();
+  $('driveStatus').textContent=summary||fault||(library?'No DVD attached.':'Checking the Pi…');
+  $('mounted').hidden=!disc;
+  $('extend').disabled=!available||disc?.state!=='attached';
+  $('detach').disabled=!available||disc?.state==='detaching';
+  $('attach').hidden=$('duration').hidden=!!disc;
+  $('attach').textContent=$('long').checked?'Attach for 48 hours':'Attach for 8 hours';
+  const name=$('images').value;
+  $('attach').disabled=!available||!name||restarting;
+  $('removeImage').disabled=!available||!name||Object.values(library.mounts).some(d=>d.name===name);
+  $('images').disabled=!available||!name;
+  $('upload').disabled=!available||!$('file').files.length;
+  $('file').disabled=$('long').disabled=mediaBusy||!!decision;
+  $('prompt').hidden=!decision;
+}
+async function readLibrary(){
+  if(mediaBusy)return;
+  const seq=++librarySeq;
+  try{
+    const data=await portal('iso-list');
+    if(seq!==librarySeq)return;
+    const select=$('images'),previous=select.value;
+    library=data;
+    if(!Array.isArray(data?.images)||!data.mounts)throw Error('Update the Pi gateway to manage ISOs.');
+    const options=data.images.map(i=>new Option(i.name+' · '+gib(i.size),i.name));
+    select.replaceChildren(...(options.length?options:[new Option('No images uploaded','')]));
+    if(data.images.some(i=>i.name===previous))select.value=previous;
+    $('space').textContent=gib(data.used)+' of '+gib(data.limit)+' used';
+  }catch(e){
+    if(seq!==librarySeq)return;
+    library=null;
+    $('mediaNote').textContent=e.message;
+  }
+  renderLibrary();
+}
+async function changeMedia(action,body){
+  if(mediaBusy)return;
+  mediaBusy=true;librarySeq++;
+  $('mediaNote').textContent=action==='save'?'Uploading '+body.name+'…':'Working…';
+  renderLibrary();
+  try{
+    await portal('iso-'+action,'POST',body);
+    if(action==='save')$('file').value='';
+    $('mediaNote').textContent=action==='save'?'Upload complete.':'';
+  }catch(e){$('mediaNote').textContent=e.message;}
+  finally{mediaBusy=false;await readLibrary();}
+}
+$('media').onclick=()=>{
+  decision=null;
+  $('long').checked=false;
+  if(!mediaBusy)$('mediaNote').textContent='';
+  renderLibrary();$('library').showModal();readLibrary();
+};
+$('mediaClose').onclick=()=>$('library').close();
+$('library').onclose=()=>{decision=null;};
+$('file').onchange=$('long').onchange=$('images').onchange=renderLibrary;
+$('upload').onclick=()=>{
+  const file=$('file').files[0];
+  if(!file||file.size<17*2048||file.size>=2**31||file.size%2048||!/^[a-z0-9][a-z0-9._ +()-]{0,117}\.iso$/i.test(file.name)){
+    $('mediaNote').textContent='Choose an ISO under 2 GiB. Start the filename with a letter or digit and use simple ASCII characters.';return;
+  }
+  changeMedia('save',file);
+};
+$('attach').onclick=()=>changeMedia('attach',{slot:host(),name:$('images').value,hours:$('long').checked?'48':'8'});
+$('extend').onclick=()=>changeMedia('extend',{slot:host(),name:selectedDisc().name});
+function confirmMedia(action,name){
+  decision={action,body:{slot:host(),name}};
+  $('promptText').textContent=action==='delete'?'Delete '+name+' from the shared library?':'Detach '+name+' from '+host()+'? This interrupts any reads in progress.';
+  renderLibrary();$('no').focus();
+}
+$('detach').onclick=()=>confirmMedia('detach',selectedDisc().name);
+$('removeImage').onclick=()=>confirmMedia('delete',$('images').value);
+$('no').onclick=()=>{decision=null;renderLibrary();};
+$('yes').onclick=()=>{const {action,body}=decision;decision=null;changeMedia(action,body);};
+setInterval(()=>{if(!document.hidden&&($('library').open||selectedDisc())&&!decision)readLibrary();},4000);
 function status(msg){$('status').textContent=msg;}
 function host(){return $('host').value;}
 const frame=$('frame'),scale=$('scale'),box=$('region');
@@ -178,12 +293,12 @@ async function refresh(){
   }catch{} // Inventory failure does not invalidate a successful power read.
 }
 $('refresh').onclick=refresh;
-$('host').onchange=()=>{$('post').textContent='';$('title').textContent=host();$('subtitle').textContent='Connect to the display.';status('Ready');refresh();};
+$('host').onchange=()=>{readLibrary();$('post').textContent='';$('title').textContent=host();$('subtitle').textContent='Connect to the display.';status('Ready');refresh();};
 portal('hosts').then(hosts=>{
   hostList=hosts;
   for(const h of hosts)$('host').add(new Option(h.slot,h.slot));
   if(!hosts.length){status('Provision the host addresses and certificate pins on the Pi.');return;}
-  $('toggle').disabled=$('power').disabled=false;
+  $('toggle').disabled=$('power').disabled=$('media').disabled=false;
   $('host').onchange();
 }).catch(e=>status(e.message));
 function send(bytes){if(connected&&enabled)portalStream({stream:'input',bytes:bytes.buffer});}

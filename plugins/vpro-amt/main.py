@@ -32,6 +32,7 @@ power_lock = threading.Lock()
 pending = {}
 connections = set()
 busy = set()
+drives = set()
 operations = {}
 
 
@@ -362,12 +363,13 @@ async def submit(req:Ticket):
     raise HTTPException(409,"Confirmation expired.")
 
 
-async def redirect(reader, writer, host):
+async def redirect(reader, writer, host, *, storage=False):
     read = reader.readexactly
-    writer.write(b"\x10\x01\0\0KVMR")
+    service = "storage" if storage else "KVM"
+    writer.write(b"\x10\0\0\0IDER" if storage else b"\x10\x01\0\0KVMR")
     reply = await read(4)
     if reply[:2] != b"\x11\0":
-        raise ProtocolError(f"Intel KVM refused the session (code {reply[1]}).")
+        raise ProtocolError(f"Intel {service} refused the session (code {reply[1]}).")
     await read((await read(9))[-1])
 
     async def exchange(kind, *fields):
@@ -381,7 +383,7 @@ async def redirect(reader, writer, host):
 
     _, methods = await exchange(0)
     if 4 not in methods:
-        raise ProtocolError("KVM Digest unavailable.")
+        raise ProtocolError(f"{service} Digest unavailable.")
     user, uri = host["user"], "/RedirectionService"
     status, data = await exchange(4,user,"","",uri,"","","","")
     parts = []
@@ -389,12 +391,14 @@ async def redirect(reader, writer, host):
         parts.append(data[1:1+data[0]].decode())
         data = data[data[0]+1:]
     if status!=1 or len(parts)!=3 or parts[2]!="auth":
-        raise ProtocolError("Unsupported KVM challenge.")
+        raise ProtocolError(f"Unsupported {service} challenge.")
     realm,nonce,qop=parts
     cnonce=secrets.token_hex(16)
     status,_=await exchange(4,user,realm,nonce,uri,cnonce,"00000001",digest(host,realm,nonce,uri,cnonce),qop)
     if status:
-        raise ProtocolError("Firmware rejected KVM authentication.")
+        raise ProtocolError(f"Firmware rejected {service} authentication.")
+    if storage:
+        return  # The Pi's disc worker sends OPEN_SESSION after authentication.
     writer.write(b"\x40"+bytes(7))
     if (await read(8))[0]!=65:
         raise ProtocolError("Firmware did not start KVM redirection.")
@@ -520,18 +524,43 @@ def bound_stall(sock):
                 pass
 
 
+async def storage_rx(ws, reader):
+    while data := await reader.read(65536):
+        await ws.send_bytes(data)
+
+
+async def storage_tx(ws, writer):
+    while True:
+        data = await ws.receive_bytes()
+        if not data or len(data) > 65536:
+            raise ProtocolError("Invalid storage frame.")
+        writer.write(data)
+        await writer.drain()
+
+
+@router.websocket("/ider/{slot}")
+async def storage_session(ws: WebSocket, slot: str):
+    await relay(ws, slot, storage=True)
+
+
 @router.websocket("/screen/{slot}")
 async def screen(ws: WebSocket, slot: str):
+    await relay(ws, slot, storage=False)
+
+
+async def relay(ws, slot, *, storage):
+    # Video reconnects on power transitions. A virtual drive must survive them.
+    occupied = drives if storage else busy
     await ws.accept()
     if running(slot):
         await ws.send_json({"error":"Power operation in progress."})
         await ws.close()
         return
-    if slot in busy:
+    if slot in occupied:
         await ws.send_json({"error":"A session is already open for this host."})
         await ws.close()
         return
-    busy.add(slot)
+    occupied.add(slot)
     task = asyncio.current_task()
     connections.add(task)
     writer = None
@@ -543,13 +572,19 @@ async def screen(ws: WebSocket, slot: str):
             reader, writer = await asyncio.open_connection(host["ip"], 16995, ssl=tls())
             verify(writer.get_extra_info("ssl_object"), host)
             bound_stall(writer.get_extra_info("socket"))
-            stage = "KVM redirection"
-            await redirect(reader, writer, host)
-            stage = "video handshake"
-            size = await framebuffer(reader, writer)
-        stage = "video stream"
-        tasks = {asyncio.create_task(frames(ws,reader,writer,*size)),
-                 asyncio.create_task(controls(ws,writer))}
+            stage = "storage redirection" if storage else "KVM redirection"
+            await redirect(reader, writer, host, storage=storage)
+            if not storage:
+                stage = "video handshake"
+                size = await framebuffer(reader, writer)
+        if storage:
+            stage = "storage stream"
+            tasks = {asyncio.create_task(storage_rx(ws, reader)),
+                     asyncio.create_task(storage_tx(ws, writer))}
+        else:
+            stage = "video stream"
+            tasks = {asyncio.create_task(frames(ws,reader,writer,*size)),
+                     asyncio.create_task(controls(ws,writer))}
         done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for t in done:
             t.result()
@@ -569,7 +604,7 @@ async def screen(ws: WebSocket, slot: str):
         if writer:
             writer.close()
         connections.discard(task)
-        busy.discard(slot)
+        occupied.discard(slot)
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         try:
