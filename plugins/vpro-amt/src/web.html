@@ -61,8 +61,14 @@ dialog button{margin:4px}
 <p>For BIOS and boot menus, use a display or HDMI emulator capped at 1080p.</p>
 <form method="dialog"><button>Close</button></form>
 </dialog>
-<dialog id="menu"><h2>Host power</h2><p id="target"></p><button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button><button id="close">Cancel</button></dialog>
+<dialog id="menu"><h2>Host power</h2><p id="target"></p>
+<button data-action="on">Power on</button><button data-action="off">Hard off</button><button data-action="reset">Hard reset</button>
+<h3>One-time firmware setup</h3>
+<button data-action="on_uefi">Power on to UEFI</button><button data-action="reset_uefi">Hard reset to UEFI</button>
+<p>For a running cluster, migrate guests and shut down the node first.</p>
+<button id="close">Cancel</button></dialog>
 <dialog id="check"><h2 id="question"></h2><p id="impact"></p><button id="cancel" autofocus>Cancel</button><button id="confirm">Confirm</button></dialog>
+<dialog id="result"><h2>Power request</h2><p id="outcome"></p><form method="dialog"><button>Close</button></form></dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -281,14 +287,16 @@ for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=async()=
     const result=await portal('prepare','POST',{slot,action});
     if(host()!==slot)return;
     ticket=result.ticket;$('question').textContent=btn.textContent+' · '+slot+'?';
-    $('impact').textContent=action==='on'?'Start this physical host.':'Immediate interruption to all guests. Unsaved data may be lost.';
+    $('impact').textContent=(action.startsWith('on')?'Start this physical host.':'Immediate interruption to all guests. Unsaved data may be lost.')+
+      (action.endsWith('_uefi')?' Request UEFI setup for this boot. The host may remain offline until you exit setup.':'');
     $('check').showModal();
   }catch(e){status(e.message);}
 };
 $('confirm').onclick=async()=>{
   $('check').close();$('power').disabled=true;
-  try{await portal('power','POST',{ticket});status('Request accepted by firmware.');setTimeout(refresh,4000);}
-  catch(e){status(e.message);}
+  try{await portal('power','POST',{ticket});$('outcome').textContent='Request accepted by firmware. Check the console for the boot result.';setTimeout(refresh,4000);}
+  catch(e){$('outcome').textContent=e.message+' Verify power and any pending boot options before retrying.';}
   finally{ticket=null;$('power').disabled=false;}
+  $('result').showModal();
 };
 </script>

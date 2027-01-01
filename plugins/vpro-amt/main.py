@@ -6,6 +6,7 @@ import re
 import secrets
 import ssl
 import struct
+import threading
 import time
 import uuid
 from urllib.request import parse_http_list, parse_keqv_list
@@ -23,6 +24,9 @@ CIM = "http://schemas.dmtf.org/wbem/wscim/1/cim-schema/2/"
 WS = "http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"
 ADDR = "http://schemas.xmlsoap.org/ws/2004/08/addressing"
 POWER = {"on": 2, "off": 8, "reset": 10}
+AMT = "http://intel.com/wbem/wscim/1/amt-schema/1/"
+TRANSFER = "http://schemas.xmlsoap.org/ws/2004/09/transfer/"
+power_lock = threading.Lock()
 pending = {}
 connections = set()
 busy = set()
@@ -93,8 +97,9 @@ def authorization(host, challenge):
 
 
 def soap(host, resource, action, body=""):
+    namespace = AMT if resource.startswith("AMT_") else CIM
     xml = f"""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="{ADDR}" xmlns:w="{WS}">
-<s:Header><a:To>/wsman</a:To><w:ResourceURI>{CIM}{resource}</w:ResourceURI>
+<s:Header><a:To>/wsman</a:To><w:ResourceURI>{namespace}{resource}</w:ResourceURI>
 <a:ReplyTo><a:Address>{ADDR}/role/anonymous</a:Address></a:ReplyTo>
 <a:Action>{action}</a:Action><a:MessageID>uuid:{uuid.uuid4()}</a:MessageID><w:OperationTimeout>PT60S</w:OperationTimeout></s:Header>
 <s:Body>{body}</s:Body></s:Envelope>""".encode()
@@ -136,7 +141,57 @@ def status_of(host):
             "8":"Soft off", "9":"Power cycle", "10":"Reset"}.get(code, "State "+code)}
 
 
+def setup_boot(host, action):
+    expected = "8" if action == "on" else "2"
+    if status_of(host)["state"] != expected:
+        raise ProtocolError("Host power state changed or is unsuitable. Refresh first.")
+    caps = soap(host, "AMT_BootCapabilities", TRANSFER+"Get")
+    if field(caps, "BIOSSetup") != "true":
+        raise ProtocolError("AMT does not advertise firmware setup.")
+    resource = "AMT_BootSettingData"
+    current = soap(host, resource, TRANSFER+"Get")
+    if field(current, "OptionsCleared") != "true":
+        raise ProtocolError("Existing AMT boot options have not been cleared.")
+    # Send only the required fields. Do not copy passwords or optional overrides.
+    flags = """BIOSPause BIOSSetup BootMediaIndex ConfigurationDataReset ElementName
+        FirmwareVerbosity ForcedProgressEvents IDERBootDevice InstanceID LockKeyboard
+        LockPowerButton LockResetButton LockSleepButton ReflashBIOS UseIDER UseSOL
+        UseSafeMode UserPasswordBypass""".split()
+    tag = "{"+AMT+resource+"}"
+    data = ET.Element(tag+resource)
+    for name in flags:
+        value = field(current, name)
+        if not value or (name not in ("ElementName","InstanceID") and value not in ("false","0")):
+            raise ProtocolError("Unexpected AMT boot setting: "+name)
+        ET.SubElement(data,tag+name).text = "true" if name == "BIOSSetup" else value
+    soap(host, resource, TRANSFER+"Put", ET.tostring(data,encoding="unicode"))
+    if field(soap(host,resource,TRANSFER+"Get"),"BIOSSetup") != "true":
+        raise ProtocolError("AMT did not retain the setup flag. No power command sent.")
+    uri = CIM+"CIM_BootService"
+    body = f"""<p:SetBootConfigRole_INPUT xmlns:p="{uri}">
+<p:BootConfigSetting><a:Address>{ADDR}</a:Address><a:ReferenceParameters>
+<w:ResourceURI>{CIM}CIM_BootConfigSetting</w:ResourceURI><w:SelectorSet>
+<w:Selector Name="InstanceID">Intel(r) AMT: Boot Configuration 0</w:Selector>
+</w:SelectorSet></a:ReferenceParameters></p:BootConfigSetting>
+<p:Role>1</p:Role></p:SetBootConfigRole_INPUT>"""
+    result = soap(host,"CIM_BootService",uri+"/SetBootConfigRole",body)
+    if field(result,"ReturnValue") != "0":
+        raise ProtocolError("AMT rejected the one-time boot role. Check boot flags before retrying.")
+
+
 def power(host, action):
+    if not power_lock.acquire(blocking=False):
+        raise ProtocolError("A power action is in progress.")
+    try:
+        if action.endswith("_uefi"):
+            action = action.removesuffix("_uefi")
+            setup_boot(host,action)
+        return send_power(host,action)
+    finally:
+        power_lock.release()
+
+
+def send_power(host, action):
     uri = CIM+"CIM_PowerManagementService"
     body = f"""<p:RequestPowerStateChange_INPUT xmlns:p="{uri}">
 <p:PowerState>{POWER[action]}</p:PowerState><p:ManagedElement><a:Address>{ADDR}</a:Address>
@@ -164,7 +219,7 @@ class Slot(BaseModel):
 
 
 class Action(Slot):
-    action: Literal["on","off","reset"]
+    action: Literal["on","off","reset","on_uefi","reset_uefi"]
 
 
 class Ticket(BaseModel):
