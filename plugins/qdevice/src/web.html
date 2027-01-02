@@ -10,8 +10,8 @@ h2,h3,p{margin:0 0 12px}
 h2{font-size:21px;letter-spacing:-.4px}h3{font-size:16px}
 p,small,dt,li{color:var(--muted)}
 label{display:block;font-size:14px;font-weight:600;margin:15px 0}
-input,button,pre{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font:inherit}
-input{display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
+input,button,pre,select,textarea{color:inherit;background:var(--field);border:1px solid var(--line);border-radius:9px;padding:11px 14px;font:inherit}
+input,select,textarea{display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
 button{cursor:pointer;font-weight:600}button:disabled{opacity:.55}
 :focus-visible{outline:2px solid var(--tone);outline-offset:3px}
 footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px}
@@ -30,6 +30,14 @@ aside summary:focus-visible{outline:2px solid var(--tone)}
 summary{cursor:pointer;margin-bottom:12px}
 strong{color:var(--ink)}
 @media(max-width:760px){main{grid-template-columns:1fr}}
+.access{margin:22px 0;padding-top:20px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.access code,#hostpinStep{font-size:13px;overflow-wrap:anywhere}
+.access pre{font-size:13px}
+#feedback{margin-top:12px;color:var(--tone)}
+#live,#review{border-left:3px solid var(--tone);padding:10px 14px;margin:12px 0;background:var(--field);border-radius:8px}
+#live p,#scope{margin-top:12px}
+#pub{resize:vertical;font:13px/1.5 monospace;overflow-wrap:anywhere}
+#revoke{color:var(--warn)}
 </style>
 <main>
 <section>
@@ -41,6 +49,32 @@ strong{color:var(--ink)}
 <dt>Connected clusters</dt><dd id="clusters">—</dd>
 <dt>Connected clients</dt><dd id="clients">—</dd>
 </dl>
+<div class="access">
+<h3>Temporary SSH access</h3>
+<p>Choose one approved Proxmox node for setup. Run these commands as root on that node.</p>
+<pre>ssh-keygen -lf /root/.ssh/id_rsa.pub
+cat /root/.ssh/id_rsa.pub</pre>
+<div id="issue" hidden>
+<label>Setup node<select id="node"></select></label>
+<label>Public key<textarea id="pub" rows="3" placeholder="ssh-rsa AAAA… root@pve-01" autocomplete="off" spellcheck="false" maxlength="2500"></textarea></label>
+<p id="approval">Paste the complete ssh-rsa line from the .pub file. Each node’s fingerprint must be approved separately on the Pi.</p>
+<button id="preview" type="button" disabled>Check key</button>
+<div id="review" hidden>
+<p>Confirm that this fingerprint matches the output of <code>ssh-keygen</code> on the selected node.</p>
+<code id="fingerprint"></code>
+<p id="scope"></p>
+<button type="button" id="grant" class="primary">Grant root SSH for 30 minutes</button>
+</div>
+</div>
+<div id="live" hidden>
+<strong id="expiry"></strong>
+<p>Revoke after pairing. Revoking or expiring the grant blocks new logins with this entry. Existing sessions stay open.</p>
+<button id="revoke" type="button">Revoke access</button>
+</div>
+<p role="status" id="feedback">Checking setup access…</p>
+<button type="button" id="retry" hidden>Check again</button>
+<details id="hostcheck"><summary>Pi SSH host fingerprint</summary><code id="hostpin"></code></details>
+</div>
 <h3>Monitor a two-node cluster</h3>
 <p>Use step 1 in Configuration Instructions to find these values. Saving them only changes which connections this page tracks. Pairing takes place on Proxmox.</p>
 <form method="post">
@@ -56,8 +90,8 @@ strong{color:var(--ink)}
 <aside>
 <h2>Pair with Proxmox VE</h2>
 <details><summary style="cursor:pointer;color:var(--tone);font-weight:650">Configuration Instructions</summary>
-<p>Open a root shell on each Proxmox node and keep a trusted shell open on the Pi. Use the <strong>first node</strong> for setup. If you already have a QDevice, only use step 7 to check it.</p>
-<p>The Pi runs QNetd. The two Proxmox nodes run QDevice clients. Only the first node needs temporary SSH access to the Pi. You can leave the Pi’s root password disabled.</p>
+<p>Open a root shell on each Proxmox node. If you already have a QDevice, go straight to step 6.</p>
+<p>The Pi runs QNetd. The two Proxmox nodes run QDevice clients. Only the setup node needs temporary SSH access to the Pi. You can leave the Pi’s root password disabled.</p>
 
 <details name="steps" open><summary>1 · Both nodes — check the cluster</summary>
 <p>Run the following as root on each node.</p>
@@ -66,61 +100,47 @@ pvecm nodes
 ip route get <span id="route">PI_IP</span></pre>
 <p>Check for <strong>Quorate: Yes</strong>, <strong>Expected votes: 2</strong> and two online members. Check <code>/etc/pve/corosync.conf</code> as well. Stop if a third member is configured, even if it is offline, or if you already have a QDevice.</p>
 <p>In <strong>Monitor a two-node cluster</strong>, enter the cluster <strong>Name</strong> from <code>pvecm status</code>. For each node, use the IPv4 address after <code>src</code>. For example, <code>dev vmbr0 src 192.0.2.10</code> means enter <code>192.0.2.10</code>.</p>
-<p>Choose which node will pair the cluster. Enter its address first, then the other node’s address. Select <strong>Save monitor</strong> to fill in the commands below.</p>
+<p>Select <strong>Save monitor</strong> to track these connections. Saving the monitor does not approve any SSH keys.</p>
 </details>
 
 <details name="steps"><summary>2 · Both nodes — install the client</summary>
-<p>Check the witness panel for required TLS and client certificates. Both nodes must be able to reach TCP port 5403 on the Pi. The first node also needs TCP port 22.</p>
+<p>Check the witness panel for required TLS and client certificates. Both nodes must be able to reach TCP port 5403 on the Pi. The setup node also needs TCP port 22.</p>
 <pre>apt update
 apt install corosync-qdevice</pre>
 </details>
 
-<details name="steps"><summary>3 · First node — copy its public key</summary>
-<p>On the first Proxmox node (<strong class="firstIP"></strong>), run both commands as root.</p>
-<pre>ssh-keygen -lf /root/.ssh/id_rsa.pub
-cat /root/.ssh/id_rsa.pub</pre>
-<p>Keep the SHA256 fingerprint visible. Copy the entire line beginning with <code>ssh-rsa</code>, even if it wraps. Only copy the <strong>.pub</strong> line. The file <code>id_rsa</code> is private and stays on Proxmox.</p>
-<p>If the public file is missing, stop and check the node’s root SSH key pair before continuing. Do not overwrite an existing Proxmox key.</p>
+<details name="steps"><summary>3 · Grant temporary access here</summary>
+<p>In <strong>Temporary SSH access</strong>, choose one setup node. Check its address against the <code>src</code> from step 1. Run the two commands shown there on that node and paste the complete line starting with <code>ssh-rsa</code>. Keep <code>id_rsa</code> private.</p>
+<p>Select <strong>Check key</strong> and compare the displayed fingerprint with the one from the node. If they match, select <strong>Grant root SSH for 30 minutes</strong>. Wait for the expiry time before continuing.</p>
+<p>If the node is missing or the key has changed, the Pi administrator must approve its source address and fingerprint first. Each node needs its own approval. Only one grant can be active.</p>
 </details>
 
-<details name="steps"><summary>4 · Pi — allow the first node for 30 minutes</summary>
-<p>Use your existing Pi console or SSH session. If the prompt is not already root, run <code>sudo -i</code>. Keep this shell open. Run the following in Bash and note the Pi’s host fingerprint for step 5.</p>
-<pre>hostname
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</pre>
-<p>Run this line first. When the prompt appears, switch to the first node, copy the public line from step 3, then paste it into this Pi shell and press Enter.</p>
-<pre id="readkey">read -r -p 'Paste the PVE public key: ' type key comment &amp;&amp; printf '%s %s\n' "$type" "$key" | ssh-keygen -lf -</pre>
-<p>Compare the result with the <strong>first node’s fingerprint in step 3</strong>. If they match, run this block in the same Pi shell. It appends a temporary entry and preserves existing keys.</p>
-<pre id="grant">Save the first node’s source address in step 1.</pre>
-<p>This allows root commands from <strong class="firstIP"></strong> for 30 minutes. Use it only with a trusted setup node. Wait for <strong>Access added</strong>. The Pi checks the expiry at each new login. No SSH restart is needed.</p>
-</details>
-
-<details name="steps"><summary>5 · First node — test SSH without a password</summary>
-<p>Back on the first Proxmox node, run this as root. If SSH asks whether to trust the Pi, compare the fingerprint with the <strong>Pi’s host fingerprint from step 4</strong>. Accept only a match.</p>
+<details name="steps"><summary>4 · Setup node — test SSH</summary>
+<p>Run this as root. If prompted, compare the Pi’s ED25519 fingerprint with the value below before accepting.</p>
+<code id="hostpinStep">Waiting for the Pi fingerprint…</code>
 <pre id="ssh">Waiting for the Pi address…</pre>
 <p>Check that the result matches the Pi’s hostname. Then test the default key selection that Proxmox will use.</p>
 <pre id="batch">Waiting for the Pi address…</pre>
-<p>Both commands must print the Pi’s hostname. If you see <code>Permission denied</code>, check the first node’s <code>src</code> address, the key fingerprint and the 30-minute window. A password prompt means you should cancel with Ctrl+C and check key access.</p>
+<p>Both commands must print the Pi’s hostname. If you see <code>Permission denied</code>, check the setup node’s <code>src</code> address, the key fingerprint and the 30-minute window. A password prompt means you should cancel with Ctrl+C and check key access.</p>
 </details>
 
-<details name="steps"><summary>6 · First node — pair the cluster once</summary>
+<details name="steps"><summary>5 · Setup node — pair the cluster once</summary>
 <p>Only proceed if both nodes are online, the cluster is quorate and both SSH tests passed. This command changes cluster voting and configures both nodes.</p>
 <pre id="setup">Waiting for the witness address…</pre>
 <p>Proxmox may copy an SSH key to the Pi during setup. If setup fails, check <code>pvecm status</code> before retrying. Do not force a second pairing.</p>
 </details>
 
-<details name="steps"><summary>7 · Both nodes — verify the vote</summary>
+<details name="steps"><summary>6 · Both nodes — verify the vote</summary>
 <pre>pvecm status
 corosync-qdevice-tool -s</pre>
 <p>With both members healthy, expect a connected QDevice, three total votes, three expected votes and a quorum of two. Use <strong>Refresh</strong> here to check that both nodes show <strong>Connected</strong>. Proxmox reports the votes.</p>
 <p>If a node is missing here, compare the <strong>Live client report</strong> with the saved name and addresses. Remove the QDevice in Proxmox before retiring the Pi or changing cluster membership.</p>
 </details>
 
-<details name="steps"><summary>8 · Pi — remove temporary access</summary>
-<p>After setup, keep your original Pi shell open. Check the authorized keys even if pairing failed.</p>
-<pre>ssh-keygen -lf /root/.ssh/authorized_keys
-nano /root/.ssh/authorized_keys</pre>
-<p>Remove the line ending in <code>hos-qdevice-setup</code>. If Proxmox also added an unrestricted copy of that same key, remove the new copy too. Preserve every pre-existing entry. Save with Ctrl+O, Enter and exit with Ctrl+X.</p>
-<p>Check your usual Pi login in another window before closing your original shell. QNetd uses certificates during normal operation.</p>
+<details name="steps"><summary>7 · Revoke setup access</summary>
+<p>Choose <strong>Revoke access</strong> when setup finishes, even if it failed. QNetd uses certificates for normal operation. The button removes only the temporary entry.</p>
+<p>Proxmox may also copy its public key separately. In a trusted Pi root shell, check for the node’s fingerprint with the command below. Review any new unrestricted entry separately and preserve your existing keys.</p>
+<pre>ssh-keygen -lf /root/.ssh/authorized_keys</pre>
 </details>
 </details>
 </aside>
@@ -129,27 +149,84 @@ nano /root/.ssh/authorized_keys</pre>
 const $=id=>document.getElementById(id);
 const form=document.querySelector('form');
 let pending=false,loaded=false;
-const grantTemplate=String.raw`if [[ $type == ssh-rsa && $key =~ ^[A-Za-z0-9+/]+=*$ ]] &&
-  printf 'ssh-rsa %s\n' "$key" | ssh-keygen -lf - &&
-  until_utc=$(date -u -d '+30 minutes' +%Y%m%d%H%M%SZ) &&
-  [[ $EUID == 0 ]] &&
-  { [[ -d /root/.ssh ]] || mkdir -m 700 /root/.ssh; }
-then
-  (umask 077
-    printf '\nrestrict,from="FIRST_IP",expiry-time="%s" ssh-rsa %s hos-qdevice-setup\n' "$until_utc" "$key" >> /root/.ssh/authorized_keys) &&
-  chmod 600 /root/.ssh/authorized_keys &&
-  echo "Access added until $until_utc"
-else
-  echo 'No access added. Check the public key and Pi root shell.'
-fi`;
-function showCommands(status,watch){
+let accessBusy=false,preview=null,active=null;
+const access=(action,body={})=>portal('setup-access','POST',{action,...body});
+function resetPreview(){
+    preview=null;
+    $('review').hidden=true;
+    $('feedback').textContent='';
+    $('preview').disabled=accessBusy||!$('pub').value.trim()||!$('node').value;
+}
+function showAccess(result){
+    if(!Array.isArray(result.nodes))throw Error('The Pi setup helper is unavailable.');
+    const current=$('node').value;
+    $('node').replaceChildren(...result.nodes.map(n=>new Option(n.name+' · '+n.ip,n.name)));
+    if(result.nodes.some(n=>n.name===current))$('node').value=current;
+    active=result.active;
+    $('hostpin').textContent=result.hostFingerprint;
+    $('hostpinStep').textContent=result.hostFingerprint;
+    $('issue').hidden=!!active;
+    $('live').hidden=!active;
+    if(active){
+        $('pub').value='';
+        const expiry=new Date(active.expires*1000);
+        $('expiry').textContent='Root SSH from '+active.ip+' until '+expiry.toLocaleString();
+    }
+    resetPreview();
+}
+async function setupAccess(action){
+    if(accessBusy)return;
+    const node=$('node').value,key=$('pub').value.trim();
+    const publicLine=/^ssh-rsa [A-Za-z0-9+/]+={0,2}(?: [ -~]{1,256})?$/;
+    if((action==='preview'||action==='grant')&&!publicLine.test(key)){
+        $('feedback').textContent='Paste one public key line beginning with ssh-rsa.';
+        return;
+    }
+    accessBusy=true;
+    $('retry').hidden=true;
+    const controls=['node','pub','preview','grant','revoke'];
+    for(const id of controls)$(id).disabled=true;
+    try{
+        if(action==='preview'){
+            const data=await access(action,{node,key});
+            preview=data.preview;
+            $('fingerprint').textContent=preview.fingerprint;
+            $('scope').textContent='Allow root commands from '+preview.name+' ('+preview.ip+') for 30 minutes?';
+            $('review').hidden=false;
+            $('feedback').textContent='';
+        }else{
+            let payload={};
+            if(action==='grant')payload={node,key,ip:preview.ip,confirm:preview.fingerprint};
+            if(action==='revoke')payload={id:active.id};
+            showAccess(await access(action,payload));
+            $('feedback').textContent=active?'Access active. Continue with step 4.':
+                action==='revoke'?'Temporary access revoked.':'No temporary grant.';
+        }
+    }catch(error){
+        resetPreview();
+        $('feedback').textContent=error.message;
+        $('retry').hidden=false;
+    }finally{
+        accessBusy=false;
+        for(const id of controls)$(id).disabled=false;
+        $('preview').disabled=!$('pub').value.trim()||!$('node').value;
+    }
+}
+$('node').onchange=resetPreview;
+$('pub').oninput=resetPreview;
+$('pub').onpaste=e=>{
+    const value=e.clipboardData.getData('text').trim();
+    if(!/^ssh-rsa [A-Za-z0-9+/]+={0,2}(?: [ -~]{1,256})?$/.test(value)){
+        e.preventDefault();resetPreview();
+        $('feedback').textContent='Paste only the single ssh-rsa line from id_rsa.pub.';
+    }
+};
+for(const action of ['preview','grant','revoke'])$(action).onclick=()=>setupAccess(action);
+$('retry').onclick=()=>setupAccess('status');
+setupAccess('status');
+setInterval(()=>{if(!document.hidden&&active)setupAccess('status');},15000);
+function showCommands(status){
     const address=status?.address;
-    const source=watch?.first;
-    const first=typeof source==='string' && source.split('.').length===4 &&
-        source.split('.').every(part=>/^(0|[1-9][0-9]?[0-9]?)$/.test(part)&&Number(part)<=255) ? source : '';
-    for(const el of document.querySelectorAll('.firstIP'))el.textContent=first||'first node from step 1';
-    const grant=first?grantTemplate.replace('FIRST_IP',first):'Save the first node’s source address in step 1.';
-    if($('grant').textContent!==grant)$('grant').textContent=grant;
     const wait='Waiting for the Pi address…';
     $('route').textContent=address||'PI_IP';
     $('ssh').textContent=address?'ssh -o PreferredAuthentications=publickey -o IdentitiesOnly=yes -i /root/.ssh/id_rsa -o HostKeyAlgorithms=ssh-ed25519 root@'+address+' hostname':wait;
@@ -169,7 +246,7 @@ async function update(save=false){
         $('message').classList.toggle('error',!status);
         for(const key of ['tls','clients','clusters']) $(key).textContent=status?.[key]??'—';
         $('address').textContent=status?status.address+':5403':'—';
-        showCommands(status,watch);
+        showCommands(status);
         $('details').textContent=status?(status.details||'No connected clients.'):'Unavailable';
         $('peers').replaceChildren();
         if(watch)for(const ip of [watch.first,watch.second]){
@@ -182,7 +259,7 @@ async function update(save=false){
     finally{pending=$('save').disabled=false;}
 }
 form.onsubmit=e=>{e.preventDefault();update(true);};
-$('refresh').onclick=()=>update();
+$('refresh').onclick=()=>{update();setupAccess('status');};
 update();
 setInterval(()=>{if(!document.hidden)update();},15000);
 </script>
